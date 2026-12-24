@@ -548,7 +548,7 @@ func (a *App) singleIslandContentView(c *ui.Context, d *document) {
 // island while the editor is not split (each island has its own strip once it
 // is), and the contextual mode and split controls.
 func (a *App) tabsView(c *ui.Context) {
-	closeIdx := -1
+	var tabAction func()
 	bar := c.TitleBar()
 	leftPad := a.islandLeftPad()
 	if a.sidebarHidden {
@@ -575,12 +575,13 @@ func (a *App) tabsView(c *ui.Context) {
 			}
 			ui.Spacer(c)
 		} else {
-			closeIdx = a.paneTabStrip(c, root, false)
+			tabAction = a.paneTabStrip(c, root, false)
 		}
 		a.stageRightControls(c)
 	})
-	if closeIdx >= 0 {
-		a.requestClosePaneTab(root, closeIdx)
+	if tabAction != nil {
+		tabAction()
+		c.After(0)
 	}
 }
 

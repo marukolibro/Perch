@@ -249,11 +249,11 @@ func (a *App) paneIsland(c *ui.Context, leaf *paneNode) {
 // paneHeaderView is the island's own tab strip, with a button closing the pane.
 func (a *App) paneHeaderView(c *ui.Context, leaf *paneNode) {
 	colors := a.look.palette
-	closeIdx := -1
+	var tabAction func()
 	closePane := false
 	ui.Row(c).FillWidth().Height(paneStripHeight).Shrink(0).Padding(0, 6, 0, 8).Gap(4).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(colors.border).Children(func() {
-		closeIdx = a.paneTabStrip(c, leaf, true)
+		tabAction = a.paneTabStrip(c, leaf, true)
 		btn := ui.ButtonBase(c).Size(24, 24).Center().Radius(radiusSmall).Shrink(0).
 			Role(ui.RoleButton).Label(locales.MenuClosePane()).Tooltip(locales.MenuClosePane())
 		tint := colors.muted
@@ -264,18 +264,22 @@ func (a *App) paneHeaderView(c *ui.Context, leaf *paneNode) {
 		closePane = btn.Clicked()
 		btn.Children(func() { chromeIconView(c, symClose, 11, tint) })
 	})
-	if closeIdx >= 0 {
-		a.requestClosePaneTab(leaf, closeIdx)
+	if tabAction != nil {
+		tabAction()
+		c.After(0)
 	}
 	if closePane {
 		a.closePane(leaf.id)
+		c.After(0)
 	}
 }
 
 // paneTabStrip builds the tabs of a pane, with an overflow menu for those that
-// do not fit, and returns the index of a tab whose close button was clicked.
-func (a *App) paneTabStrip(c *ui.Context, leaf *paneNode, inIsland bool) int {
-	closeIdx := -1
+// do not fit, and returns any tab mutation chosen during the pass so it runs
+// after iterating the tab slice.
+func (a *App) paneTabStrip(c *ui.Context, leaf *paneNode, inIsland bool) func() {
+	var action func()
+	deferAction := func(fn func()) { action = fn }
 	strip := ui.Row(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).FillHeight().Gap(3).AlignItems(ui.Center)
 	if w := strip.Bounds().W; w > 0 {
 		leaf.tabBarW = w
@@ -284,15 +288,13 @@ func (a *App) paneTabStrip(c *ui.Context, leaf *paneNode, inIsland bool) int {
 	strip.Children(func() {
 		for _, i := range visible {
 			c.Key(leaf.tabs[i].doc.path)
-			if a.tabViewIn(c, leaf, i, inIsland) {
-				closeIdx = i
-			}
+			a.tabViewIn(c, leaf, i, inIsland, deferAction)
 		}
 		if hidden := len(leaf.tabs) - len(visible); hidden > 0 {
-			a.tabsOverflowButton(c, leaf, hidden, inIsland, &closeIdx)
+			a.tabsOverflowButton(c, leaf, hidden, inIsland, deferAction)
 		}
 	})
-	return closeIdx
+	return action
 }
 
 // visibleTabIndices picks the tabs that fit in width, keeping the shown one.
@@ -322,7 +324,7 @@ func visibleTabIndices(width float32, n int, active int) []int {
 	return out
 }
 
-func (a *App) tabsOverflowButton(c *ui.Context, leaf *paneNode, hidden int, inIsland bool, closeIdx *int) {
+func (a *App) tabsOverflowButton(c *ui.Context, leaf *paneNode, hidden int, inIsland bool, deferAction func(func())) {
 	colors := a.look.palette
 	label := fmt.Sprintf("+%d", hidden)
 	height := chromeControlHeight
@@ -359,7 +361,7 @@ func (a *App) tabsOverflowButton(c *ui.Context, leaf *paneNode, hidden int, inIs
 			ui.Scroll(c).FillWidth().MaxHeight(300).Children(func() {
 				ui.Column(c).FillWidth().Gap(1).Children(func() {
 					for i, tab := range leaf.tabs {
-						a.tabsOverflowRow(c.Key(tab.doc.path), leaf, i, closeIdx)
+						a.tabsOverflowRow(c.Key(tab.doc.path), leaf, i, deferAction)
 					}
 				})
 			})
@@ -367,7 +369,7 @@ func (a *App) tabsOverflowButton(c *ui.Context, leaf *paneNode, hidden int, inIs
 	})
 }
 
-func (a *App) tabsOverflowRow(c *ui.Context, leaf *paneNode, index int, closeIdx *int) {
+func (a *App) tabsOverflowRow(c *ui.Context, leaf *paneNode, index int, deferAction func(func())) {
 	colors := a.look.palette
 	d := leaf.tabs[index].doc
 	active := index == leaf.active
@@ -390,18 +392,17 @@ func (a *App) tabsOverflowRow(c *ui.Context, leaf *paneNode, index int, closeIdx
 			name.FontWeight(500)
 		}
 		if a.tabCloseView(c, d, hovered || active) {
-			*closeIdx = index
+			deferAction(func() { a.requestClosePaneTab(leaf, index) })
 		}
 	})
 }
 
 // tabViewIn builds a tab of a pane, flex-shrinking with an ellipsis rather than
-// being cut mid-word, and reports a click on its close button. inIsland tabs
-// sit on the island's own opaque surface; the others on the glass header.
-func (a *App) tabViewIn(c *ui.Context, leaf *paneNode, index int, inIsland bool) bool {
+// being cut mid-word, and reports tab mutations through deferAction. inIsland
+// tabs sit on the island's own opaque surface; the others on the glass header.
+func (a *App) tabViewIn(c *ui.Context, leaf *paneNode, index int, inIsland bool, deferAction func(func())) {
 	colors := a.look.palette
 	d := leaf.tabs[index].doc
-	closed := false
 	inGitView := a.showsChange() || a.showsCommit()
 	tabActive := index == leaf.active && !inGitView
 	paneFocused := leaf.id == a.panes.focused
@@ -413,7 +414,7 @@ func (a *App) tabViewIn(c *ui.Context, leaf *paneNode, index int, inIsland bool)
 	tab := ui.Row(c).Height(height).Gap(6).PaddingStart(10).
 		AlignItems(ui.Center).Radius(height / 2).Shrink(1).
 		Drag(paneDropPayload{sourcePaneID: leaf.id, doc: d}).
-		ContextMenu(func(m *ui.Menu) { a.tabMenu(m, leaf, d, index) })
+		ContextMenu(func(m *ui.Menu) { a.tabMenu(m, leaf, d, index, deferAction) })
 	if tabActive {
 		tab.MinWidth(116).MaxWidth(210)
 	} else {
@@ -457,35 +458,34 @@ func (a *App) tabViewIn(c *ui.Context, leaf *paneNode, index int, inIsland bool)
 		default:
 			name.TextColor(a.vibrancyInk(false))
 		}
-		if showAccessory {
-			closed = a.tabCloseView(c, d, hovered || tabActive)
+		if showAccessory && a.tabCloseView(c, d, hovered || tabActive) {
+			deferAction(func() { a.requestClosePaneTab(leaf, index) })
 		}
 	})
-	return closed
 }
 
 // tabMenu builds the context menu of a tab.
-func (a *App) tabMenu(m *ui.Menu, leaf *paneNode, d *document, index int) {
+func (a *App) tabMenu(m *ui.Menu, leaf *paneNode, d *document, index int, deferAction func(func())) {
 	icons := menuIcons()
 	if m.Item(locales.CloseTab()).Chosen() {
-		a.requestClosePaneTab(leaf, index)
+		deferAction(func() { a.requestClosePaneTab(leaf, index) })
 	}
 	if len(a.documents) > 1 && m.Item(locales.TabCloseOthers()).Chosen() {
-		a.closeOtherTabs(d)
+		deferAction(func() { a.closeOtherTabs(d) })
 	}
 	if index < len(leaf.tabs)-1 && m.Item(locales.TabCloseRight()).Chosen() {
-		a.closeTabsToRight(index)
+		deferAction(func() { a.closeTabsToRight(index) })
 	}
 	if m.Item(locales.TabCloseAll()).Chosen() {
-		a.closeAllTabs()
+		deferAction(func() { a.closeAllTabs() })
 	}
 	m.Separator()
 	if len(leaf.tabs) > 1 {
 		if m.Item(locales.MoveToSplitRight()).Chosen() {
-			a.moveTabToDrop(leaf.id, d, leaf.id, dropRight)
+			deferAction(func() { a.moveTabToDrop(leaf.id, d, leaf.id, dropRight) })
 		}
 		if m.Item(locales.MoveToSplitDown()).Chosen() {
-			a.moveTabToDrop(leaf.id, d, leaf.id, dropBottom)
+			deferAction(func() { a.moveTabToDrop(leaf.id, d, leaf.id, dropBottom) })
 		}
 		m.Separator()
 	}
