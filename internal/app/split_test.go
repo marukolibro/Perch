@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/marukolibro/Perch/locales"
@@ -186,4 +187,124 @@ func TestWordAroundAndWholeWordMatches(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTabContextMenuMutationsDoNotPanicDuringRender(t *testing.T) {
+	chooseTabMenu := func(t *testing.T, tester *ui.Tester, name string, item string) {
+		t.Helper()
+		if err := tester.RightClick(locales.ClosePath(name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := tester.ChooseMenuItem(item); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+		tester.Frame()
+	}
+
+	t.Run("close all clean tabs in single pane", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, root, "a.go", "package a\n")
+		writeFile(t, root, "b.go", "package b\n")
+		writeFile(t, root, "c.go", "package c\n")
+		a, tester := openWorkspace(t, root)
+		a.openFile("a.go")
+		a.openFile("b.go")
+		a.openFile("c.go")
+		a.choosePaneTab(a.focusedPane(), 0)
+		tester.Frame()
+
+		chooseTabMenu(t, tester, "a.go", locales.TabCloseAll())
+		if len(a.documents) != 0 || a.activeDocument() != nil {
+			t.Fatalf("after Close All: docs=%d active=%v", len(a.documents), a.activeDocument())
+		}
+	})
+
+	t.Run("close all with modified tab prompts without panic", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, root, "a.go", "package a\n")
+		writeFile(t, root, "b.go", "package b\n")
+		writeFile(t, root, "c.go", "package c\n")
+		a, tester := openWorkspace(t, root)
+		a.openFile("a.go")
+		a.openFile("b.go")
+		appendText(a.activeDocument(), "// dirty\n")
+		a.openFile("c.go")
+		a.choosePaneTab(a.focusedPane(), 0)
+		tester.Frame()
+
+		chooseTabMenu(t, tester, "a.go", locales.TabCloseAll())
+		if len(a.documents) != 1 || a.documents[0].path != "b.go" {
+			t.Fatalf("after Close All with dirty b.go: docs=%d", len(a.documents))
+		}
+		if !a.askCloseTab || a.closingDocument == nil || a.closingDocument.path != "b.go" {
+			t.Fatalf("expected save prompt for b.go, got ask=%v doc=%v", a.askCloseTab, a.closingDocument)
+		}
+	})
+
+	t.Run("close right others single and move to split", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, root, "a.go", "package a\n")
+		writeFile(t, root, "b.go", "package b\n")
+		writeFile(t, root, "c.go", "package c\n")
+		a, tester := openWorkspace(t, root)
+
+		a.openFile("a.go")
+		a.openFile("b.go")
+		a.openFile("c.go")
+		a.choosePaneTab(a.focusedPane(), 0)
+		tester.Frame()
+		chooseTabMenu(t, tester, "a.go", locales.TabCloseRight())
+		if len(a.documents) != 1 || a.documents[0].path != "a.go" {
+			t.Fatalf("after Close Right: docs=%v", a.documents)
+		}
+
+		a.openFile("b.go")
+		a.openFile("c.go")
+		a.choosePaneTab(a.focusedPane(), 0)
+		tester.Frame()
+		chooseTabMenu(t, tester, "a.go", locales.TabCloseOthers())
+		if len(a.documents) != 1 || a.documents[0].path != "a.go" {
+			t.Fatalf("after Close Others: docs=%v", a.documents)
+		}
+
+		a.openFile("b.go")
+		a.choosePaneTab(a.focusedPane(), 0)
+		tester.Frame()
+		chooseTabMenu(t, tester, "a.go", locales.CloseTab())
+		if len(a.documents) != 1 || a.documents[0].path != "b.go" {
+			t.Fatalf("after Close Tab: docs=%v", a.documents)
+		}
+
+		a.openFile("a.go")
+		a.choosePaneTab(a.focusedPane(), 0)
+		tester.Frame()
+		chooseTabMenu(t, tester, "b.go", locales.MoveToSplitRight())
+		if !a.panes.isSplit() || a.panes.leafCount() != 2 {
+			t.Fatalf("after Move to Split Right: isSplit=%v leaves=%d", a.panes.isSplit(), a.panes.leafCount())
+		}
+	})
+
+	t.Run("close all tabs in split mode", func(t *testing.T) {
+		root := t.TempDir()
+		writeFile(t, root, "a.go", "package a\n")
+		writeFile(t, root, "b.go", "package b\n")
+		writeFile(t, root, "c.go", "package c\n")
+		writeFile(t, root, "d.go", "package d\n")
+		a, tester := openWorkspace(t, root)
+		a.openFile("a.go")
+		a.openFile("b.go")
+		left := a.focusedPane()
+		a.choosePaneTab(left, 0)
+		a.splitRight()
+		a.hideQuickOpen()
+		a.openFile("c.go")
+		a.openFile("d.go")
+		tester.Frame()
+
+		chooseTabMenu(t, tester, "a.go", locales.TabCloseAll())
+		if len(a.documents) != 0 || a.panes.isSplit() {
+			t.Fatalf("after Close All in split mode: docs=%d isSplit=%v", len(a.documents), a.panes.isSplit())
+		}
+	})
 }
