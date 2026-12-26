@@ -47,10 +47,13 @@ func ListFiles(ctx context.Context, root string) (Listing, error) {
 // isGitWorkTree reports whether root is inside a Git work tree. A machine
 // without Git has no work trees.
 func isGitWorkTree(ctx context.Context, root string) (bool, error) {
-	if _, err := exec.LookPath("git"); err != nil {
+	gitProgram, err := proc.LookPath("git")
+	if err != nil {
 		return false, nil
 	}
-	output, err := proc.CommandContext(ctx, "git", "-C", root, "rev-parse", "--is-inside-work-tree").Output()
+	command := proc.CommandContext(ctx, gitProgram, "-C", root, "rev-parse", "--is-inside-work-tree")
+	command.Env = proc.Env()
+	output, err := command.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return false, nil
@@ -62,7 +65,12 @@ func isGitWorkTree(ctx context.Context, root string) (bool, error) {
 }
 
 func listGitFiles(ctx context.Context, root string) (Listing, error) {
-	command := proc.CommandContext(ctx, "git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+	gitProgram, err := proc.LookPath("git")
+	if err != nil {
+		return Listing{}, fmt.Errorf("list Git files of %q: %w", root, err)
+	}
+	command := proc.CommandContext(ctx, gitProgram, "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "-z")
+	command.Env = proc.Env()
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := command.Output()

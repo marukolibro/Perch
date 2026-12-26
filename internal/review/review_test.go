@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -255,5 +256,72 @@ func TestRenameIsReviewedAsOneFile(t *testing.T) {
 	}
 	if got := list(t, store)["moved.go"]; got.Reviewed || got.OldPath != "a.go" || got.Added != 1 {
 		t.Errorf("after unmarking, the rename is %+v", got)
+	}
+}
+
+func TestGitFilterRunsFromToolFolderWhenMissingFromPATH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell script as a fake Git filter")
+	}
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	home := t.TempDir()
+	binDir := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const filterName = "perch-test-git-filter"
+	script := "#!/bin/sh\nwhile IFS= read -r line; do\n  printf '%s\\n' \"$line\"\ndone\n"
+	if err := os.WriteFile(filepath.Join(binDir, filterName), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	root := newRepository(t)
+	write(t, root, ".gitattributes", "*.filtered filter=perchtest\n")
+	write(t, root, "asset.filtered", "before\n")
+	run(t, root, "config", "filter.perchtest.clean", filterName)
+	run(t, root, "config", "filter.perchtest.smudge", filterName)
+	run(t, root, "config", "filter.perchtest.required", "true")
+
+	// Commit while the filter is on PATH, then shrink PATH to mimic a GUI app
+	// launched with only system directories.
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	run(t, root, "add", ".gitattributes", "asset.filtered")
+	run(t, root, "commit", "--quiet", "-m", "add filtered asset")
+
+	t.Setenv("PATH", filepath.Dir(gitPath))
+	if _, err := exec.LookPath(filterName); err == nil {
+		t.Fatalf("%s unexpectedly found on minimal PATH", filterName)
+	}
+
+	store := openStore(t, root)
+	write(t, root, "asset.filtered", "after\n")
+
+	ctx := context.Background()
+	listed, err := store.Changes(ctx)
+	if err != nil {
+		t.Fatalf("store.Changes under minimal PATH: %v", err)
+	}
+	if len(listed.Changes) != 1 || listed.Changes[0].Path != "asset.filtered" {
+		t.Fatalf("listed changes = %+v, want asset.filtered", listed.Changes)
+	}
+
+	uncommitted, err := CompareWithHead(ctx, root)
+	if err != nil {
+		t.Fatalf("CompareWithHead under minimal PATH: %v", err)
+	}
+	if len(uncommitted.Changes) != 1 || uncommitted.Changes[0].Path != "asset.filtered" {
+		t.Fatalf("uncommitted changes = %+v, want asset.filtered", uncommitted.Changes)
+	}
+
+	statuses, err := FileStatuses(ctx, root)
+	if err != nil {
+		t.Fatalf("FileStatuses under minimal PATH: %v", err)
+	}
+	if statuses["asset.filtered"] != Modified {
+		t.Fatalf("FileStatuses = %+v, want asset.filtered Modified", statuses)
 	}
 }

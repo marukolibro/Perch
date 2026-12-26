@@ -49,12 +49,14 @@ type compareRequest struct {
 // gitReading is what one refresh of the Git page, or of the review alone,
 // reads.
 type gitReading struct {
-	store     *review.Store
-	listing   review.Listing
-	head      review.Head
-	branches  []string
-	worktrees []review.Worktree
-	err       error
+	store       *review.Store
+	listing     review.Listing
+	head        review.Head
+	hasHead     bool
+	branches    []string
+	hasBranches bool
+	worktrees   []review.Worktree
+	err         error
 }
 
 // Indexes of the switch of a Markdown file's change.
@@ -311,26 +313,44 @@ func readReview(ctx context.Context, store *review.Store, root string) gitReadin
 }
 
 // readGitPage lists the changes and reads the branch the work tree is on and
-// the branches to compare with.
+// the branches to compare with. Metadata reads still run when listing changes
+// fails, so the branch card, worktrees, and commit history stay usable.
 func readGitPage(ctx context.Context, store *review.Store, root string, request compareRequest) gitReading {
 	reading := gitReading{}
 	if reading.store, reading.err = openedStore(ctx, store, root); reading.err != nil {
 		return reading
 	}
-	if reading.listing, reading.err = listChanges(ctx, reading.store, root, request); reading.err != nil {
-		return reading
+	var headErr, branchesErr error
+	if head, err := review.ReadHead(ctx, root); err == nil {
+		reading.head = head
+		reading.hasHead = true
+	} else {
+		if ctx.Err() != nil {
+			reading.err = err
+			return reading
+		}
+		headErr = err
+		slog.Warn("read head", "root", root, "error", err)
 	}
-	if reading.head, reading.err = review.ReadHead(ctx, root); reading.err != nil {
-		return reading
-	}
-	reading.branches, reading.err = review.Branches(ctx, root)
-	if reading.err != nil {
-		return reading
+	if branches, err := review.Branches(ctx, root); err == nil {
+		reading.branches = branches
+		reading.hasBranches = true
+	} else {
+		if ctx.Err() != nil {
+			reading.err = err
+			return reading
+		}
+		branchesErr = err
+		slog.Warn("list branches", "root", root, "error", err)
 	}
 	if worktrees, err := review.Worktrees(ctx, root); err == nil {
 		reading.worktrees = worktrees
-	} else {
+	} else if ctx.Err() == nil {
 		slog.Warn("list worktrees", "root", root, "error", err)
+	}
+	reading.listing, reading.err = listChanges(ctx, reading.store, root, request)
+	if reading.err == nil {
+		reading.err = errors.Join(headErr, branchesErr)
 	}
 	return reading
 }
@@ -375,23 +395,29 @@ func (a *App) changesListed(ctx context.Context, request compareRequest, reading
 	err := reading.err
 	r.loaded = true
 	r.failure = ""
+	if reading.hasHead {
+		r.head = reading.head
+	}
+	if reading.hasBranches {
+		r.branches = reading.branches
+	}
+	if reading.worktrees != nil {
+		r.worktrees = reading.worktrees
+	}
 	if err != nil {
 		slog.Warn("list changes", "root", a.root, "compare", request.compare, "branch", request.branch, "error", err)
 		r.failure = locales.ChangesFailed()
 	} else {
 		r.listing = reading.listing
-		r.head = reading.head
-		r.branches = reading.branches
-		r.worktrees = reading.worktrees
 		if request.compare == compareReview {
 			r.unread = unreadCount(reading.listing.Changes)
 		}
 		a.followSelectedChange()
-		if a.showsChangesPanel() {
-			a.followHead()
-		}
 		// Commits change what the tree shows without touching its files.
 		a.refreshTreeStatus()
+	}
+	if !r.notRepository && a.showsChangesPanel() {
+		a.followHead()
 	}
 	a.listAgainIfAsked()
 }
