@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -273,37 +272,6 @@ func TestHoverOfEveryShape(t *testing.T) {
 		if err != nil || hover.Markdown != want {
 			t.Errorf("%s: got %q, %v; want %q", answer, hover.Markdown, err, want)
 		}
-	}
-}
-
-func TestProgramNamesOnEachPlatform(t *testing.T) {
-	cases := []struct {
-		goos    string
-		program string
-		want    []string
-	}{
-		{"darwin", "gopls", []string{"gopls"}},
-		{"linux", "gopls", []string{"gopls"}},
-		{"windows", "gopls", []string{"gopls.exe", "gopls.cmd"}},
-		{"windows", "tool.CMD", []string{"tool.CMD"}},
-	}
-	for _, test := range cases {
-		if got := programNames(test.goos, test.program, ".EXE;.CMD"); !slices.Equal(got, test.want) {
-			t.Errorf("%s %s: %v", test.goos, test.program, got)
-		}
-	}
-}
-
-func TestToolFoldersOnWindows(t *testing.T) {
-	env := map[string]string{"APPDATA": "/appdata"}
-	folders := toolFolders("windows", "/home", func(key string) string { return env[key] })
-	for _, want := range []string{filepath.Join("/appdata", "npm"), filepath.Join("/home", "scoop", "shims"), filepath.Join("/home", "go", "bin")} {
-		if !slices.Contains(folders, want) {
-			t.Errorf("%q is missing from %q", want, folders)
-		}
-	}
-	if slices.Contains(folders, "/opt/homebrew/bin") {
-		t.Errorf("Windows looks in Homebrew's folder: %q", folders)
 	}
 }
 

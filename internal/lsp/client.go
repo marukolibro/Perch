@@ -176,7 +176,7 @@ func Start(ctx context.Context, server Server, root string) (*Client, error) {
 	}
 	command := proc.Command(program, server.Args...)
 	command.Dir = root
-	command.Env = append(os.Environ(), "PATH="+toolPath())
+	command.Env = proc.Env()
 	stdin, err := command.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("start %s: %w", server.Name, err)
