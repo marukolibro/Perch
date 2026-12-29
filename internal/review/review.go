@@ -649,8 +649,12 @@ func git(ctx context.Context, dir string, env []string, args ...string) ([]byte,
 
 // gitInput runs Git in dir and returns what it prints.
 func gitInput(ctx context.Context, dir string, env []string, input []byte, args ...string) ([]byte, error) {
-	command := proc.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	command.Env = append(os.Environ(), env...)
+	gitProgram, err := proc.LookPath("git")
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	command := proc.CommandContext(ctx, gitProgram, append([]string{"-C", dir}, args...)...)
+	command.Env = proc.Env(env...)
 	command.Stdin = bytes.NewReader(input)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr

@@ -1345,6 +1345,38 @@ func TestGitPageComparesAndShowsHistory(t *testing.T) {
 	}
 }
 
+func TestGitPageKeepsBranchAndHistoryWhenChangesFail(t *testing.T) {
+	root := reviewedRepository(t)
+	gitIn(t, root, "branch", "-M", "main")
+	writeFile(t, root, ".gitattributes", "a.go filter=missingfilter\n")
+	gitIn(t, root, "add", ".gitattributes")
+	gitIn(t, root, "commit", "--quiet", "-m", "configure filter")
+	gitIn(t, root, "config", "filter.missingfilter.clean", "perch-no-such-filter-binary")
+	gitIn(t, root, "config", "filter.missingfilter.required", "true")
+	writeFile(t, root, "a.go", "package a\n\nvar Broken = true\n")
+
+	a, tester, posted := openWithPosts(t, root)
+	t.Cleanup(a.stopChanges)
+	tester.Frame()
+	a.showChanges()
+	settleChanges(t, a, tester, posted)
+	followPosts(t, posted, tester, func() bool { return len(a.history.commits) == 2 })
+	tester.Frame()
+
+	if a.review.failure == "" {
+		t.Fatal("expected changes listing to fail when required filter is missing")
+	}
+	if a.review.head.Branch != "main" {
+		t.Errorf("head branch = %q, want main", a.review.head.Branch)
+	}
+	if !slices.Contains(a.review.branches, "main") {
+		t.Errorf("branches = %v, want main", a.review.branches)
+	}
+	if !tester.HasText("main") || !tester.HasText("configure filter") {
+		t.Errorf("branch and history missing from Git page; texts %q", tester.Texts())
+	}
+}
+
 func TestFileHistoryAndBlameOpenCommits(t *testing.T) {
 	root := reviewedRepository(t)
 	writeFile(t, root, "a.go", "package a\n\nfunc Second() {}\n")
