@@ -36,7 +36,9 @@ func TestVibrancyAndMaterialMapping(t *testing.T) {
 	if !a.usesGlassChrome() {
 		t.Error("default MaterialGlass should enable glass chrome")
 	}
-	a.settings.Material = settings.MaterialSolid
+	next := a.settings
+	next.Material = settings.MaterialSolid
+	a.setWindowSettings(next)
 	if a.usesGlassChrome() {
 		t.Error("MaterialSolid should disable glass chrome")
 	}
@@ -104,18 +106,17 @@ func TestMarkdownThreeModesAndTOCAnchorJump(t *testing.T) {
 	if !d.tocOpen {
 		t.Fatal("TOC popover did not open")
 	}
-	prevVer := d.markdownOptions.AnchorVersion
 	tocItem, found := tester.AccessByRole(ui.RoleButton, "Architecture")
 	if !found {
 		t.Fatalf("TOC Architecture button not found: %q", tester.Texts())
 	}
-	tester.ClickAt(tocItem.Bounds.X+tocItem.Bounds.W/2, tocItem.Bounds.Y+tocItem.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: tocItem.Bounds.X + tocItem.Bounds.W/2, Y: tocItem.Bounds.Y + tocItem.Bounds.H/2})
 	tester.Frame()
 	if !d.showsPreview() {
 		t.Fatal("TOC click in Preview mode should keep Preview active")
 	}
-	if d.markdownOptions.Anchor != "architecture" || d.markdownOptions.AnchorVersion != prevVer+1 {
-		t.Fatalf("anchor = %q (ver %d), want architecture (%d)", d.markdownOptions.Anchor, d.markdownOptions.AnchorVersion, prevVer+1)
+	if got := d.markdownOptions.Anchor(); got != "architecture" {
+		t.Fatalf("anchor = %q, want architecture", got)
 	}
 
 	// Switch to Markdown Split mode via the floating header capsule.
@@ -129,16 +130,15 @@ func TestMarkdownThreeModesAndTOCAnchorJump(t *testing.T) {
 
 	// Jump via TOC in Split mode: updates BOTH Preview anchor AND Source caret.
 	a.jumpToMarkdownHeading(d, outlineSymbol{name: "Overview", level: 1, span: lsp.Range{Start: lsp.Position{Line: 4}}})
-	if d.markdownOptions.Anchor != "overview" || d.editor.CursorPos().Line != 4 {
-		t.Fatalf("split TOC jump: anchor=%q line=%d", d.markdownOptions.Anchor, d.editor.CursorPos().Line)
+	if got := d.markdownOptions.Anchor(); got != "overview" || d.editor.CursorPos().Line != 4 {
+		t.Fatalf("split TOC jump: anchor=%q line=%d", got, d.editor.CursorPos().Line)
 	}
 
 	// Internal #anchor link jumps in-place without leaving Preview.
-	d.markdownView = markdownPreview
-	verBefore := d.markdownOptions.AnchorVersion
+	d.setMarkdownView(markdownPreview)
 	a.openLink(d, "#architecture")
-	if d.markdownOptions.Anchor != "architecture" || d.markdownOptions.AnchorVersion != verBefore+1 {
-		t.Fatalf("openLink #architecture: anchor=%q ver=%d", d.markdownOptions.Anchor, d.markdownOptions.AnchorVersion)
+	if got := d.markdownOptions.Anchor(); got != "architecture" {
+		t.Fatalf("openLink #architecture: anchor=%q", got)
 	}
 
 	// Switch to Source/Edit mode via capsule.
@@ -396,7 +396,7 @@ func TestTooltipsAndPopoversRenderVisibleUnderVibrancy(t *testing.T) {
 	if !ok {
 		t.Fatal("SplitDown button not found")
 	}
-	tester.Move(splitDownBtn.X+splitDownBtn.W/2, splitDownBtn.Y+splitDownBtn.H/2)
+	tester.MoveTo(ui.Point{X: splitDownBtn.X + splitDownBtn.W/2, Y: splitDownBtn.Y + splitDownBtn.H/2})
 	tester.Advance(time.Second)
 	tester.Frame()
 

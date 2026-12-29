@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/settings"
@@ -60,27 +61,27 @@ func (p palette) completed(dark bool) palette {
 	}
 	if p.glassHover.A == 0 {
 		if dark {
-			p.glassHover = ui.RGBA(255, 255, 255, 0.075)
+			p.glassHover = s.RGBA(255, 255, 255, 0.075)
 		} else {
-			p.glassHover = ui.RGBA(15, 23, 42, 0.065)
+			p.glassHover = s.RGBA(15, 23, 42, 0.065)
 		}
 	}
 	if p.glassSelected.A == 0 {
 		if dark {
-			p.glassSelected = ui.RGBA(255, 255, 255, 0.12)
+			p.glassSelected = s.RGBA(255, 255, 255, 0.12)
 		} else {
-			p.glassSelected = ui.RGBA(15, 23, 42, 0.105)
+			p.glassSelected = s.RGBA(15, 23, 42, 0.105)
 		}
 	}
 	if p.chromeBorder.A == 0 {
 		if dark {
-			p.chromeBorder = ui.RGBA(255, 255, 255, 0.11)
+			p.chromeBorder = s.RGBA(255, 255, 255, 0.11)
 		} else {
-			p.chromeBorder = ui.RGBA(15, 23, 42, 0.09)
+			p.chromeBorder = s.RGBA(15, 23, 42, 0.09)
 		}
 	}
 	if p.accentText.A == 0 {
-		p.accentText = ui.Hex("#ffffff")
+		p.accentText = s.Hex("#ffffff")
 	}
 	if p.fill.A == 0 {
 		p.fill = p.accent
@@ -105,31 +106,31 @@ func (p palette) completed(dark bool) palette {
 // sapphire accents.
 func perchLightPalette() palette {
 	return palette{
-		background:   ui.Hex("#ffffff"),
-		elevated:     ui.Hex("#f4f7fb"),
-		sidebar:      ui.Hex("#edf2f8"),
-		hover:        ui.Hex("#e3ebf5"),
-		border:       ui.RGBA(14, 24, 44, 0.09),
-		chromeBorder: ui.RGBA(14, 24, 44, 0.10),
-		text:         ui.Hex("#101622"),
-		muted:        ui.Hex("#5c6b82"),
-		accent:       ui.Hex("#1877f7"),
-		warning:      ui.Hex("#b4690e"),
-		danger:       ui.Hex("#d93044"),
-		keyword:      ui.Hex("#5a4be0"),
-		typeName:     ui.Hex("#087f7c"),
-		function:     ui.Hex("#0f62d8"),
-		str:          ui.Hex("#0c8252"),
-		number:       ui.Hex("#b9560a"),
-		comment:      ui.Hex("#8190a7"),
-		markup:       ui.Hex("#7849c2"),
-		code:         ui.Hex("#172030"),
-		gutter:       ui.Hex("#8c9bb1"),
-		gutterNow:    ui.Hex("#101622"),
-		selection:    ui.RGBA(24, 119, 247, 0.17),
-		added:        ui.Hex("#10985c"),
-		changed:      ui.Hex("#1877f7"),
-		removed:      ui.Hex("#e03647"),
+		background:   s.Hex("#ffffff"),
+		elevated:     s.Hex("#f4f7fb"),
+		sidebar:      s.Hex("#edf2f8"),
+		hover:        s.Hex("#e3ebf5"),
+		border:       s.RGBA(14, 24, 44, 0.09),
+		chromeBorder: s.RGBA(14, 24, 44, 0.10),
+		text:         s.Hex("#101622"),
+		muted:        s.Hex("#5c6b82"),
+		accent:       s.Hex("#1877f7"),
+		warning:      s.Hex("#b4690e"),
+		danger:       s.Hex("#d93044"),
+		keyword:      s.Hex("#5a4be0"),
+		typeName:     s.Hex("#087f7c"),
+		function:     s.Hex("#0f62d8"),
+		str:          s.Hex("#0c8252"),
+		number:       s.Hex("#b9560a"),
+		comment:      s.Hex("#8190a7"),
+		markup:       s.Hex("#7849c2"),
+		code:         s.Hex("#172030"),
+		gutter:       s.Hex("#8c9bb1"),
+		gutterNow:    s.Hex("#101622"),
+		selection:    s.RGBA(24, 119, 247, 0.17),
+		added:        s.Hex("#10985c"),
+		changed:      s.Hex("#1877f7"),
+		removed:      s.Hex("#e03647"),
 	}
 }
 
@@ -138,33 +139,33 @@ func perchLightPalette() palette {
 // icon's electric sapphire horizontal accent.
 func perchDarkPalette() palette {
 	return palette{
-		background:    ui.Hex("#131822"),
-		elevated:      ui.Hex("#1b2230"),
-		sidebar:       ui.Hex("#0d1118"),
-		hover:         ui.Hex("#242d3e"),
-		glassHover:    ui.RGBA(216, 232, 255, 0.08),
-		glassSelected: ui.RGBA(46, 139, 255, 0.16),
-		border:        ui.RGBA(208, 226, 255, 0.095),
-		chromeBorder:  ui.RGBA(208, 226, 255, 0.125),
-		text:          ui.Hex("#eaf1fb"),
-		muted:         ui.Hex("#8696ae"),
-		accent:        ui.Hex("#2e8bff"),
-		warning:       ui.Hex("#efb348"),
-		danger:        ui.Hex("#ff6470"),
-		keyword:       ui.Hex("#a89cff"),
-		typeName:      ui.Hex("#4fd8ca"),
-		function:      ui.Hex("#66b2ff"),
-		str:           ui.Hex("#73dca6"),
-		number:        ui.Hex("#f0b86b"),
-		comment:       ui.Hex("#62728b"),
-		markup:        ui.Hex("#c6a4ff"),
-		code:          ui.Hex("#dde6f4"),
-		gutter:        ui.Hex("#58677e"),
-		gutterNow:     ui.Hex("#eaf1fb"),
-		selection:     ui.RGBA(46, 139, 255, 0.24),
-		added:         ui.Hex("#27c983"),
-		changed:       ui.Hex("#2e8bff"),
-		removed:       ui.Hex("#ff6470"),
+		background:    s.Hex("#131822"),
+		elevated:      s.Hex("#1b2230"),
+		sidebar:       s.Hex("#0d1118"),
+		hover:         s.Hex("#242d3e"),
+		glassHover:    s.RGBA(216, 232, 255, 0.08),
+		glassSelected: s.RGBA(46, 139, 255, 0.16),
+		border:        s.RGBA(208, 226, 255, 0.095),
+		chromeBorder:  s.RGBA(208, 226, 255, 0.125),
+		text:          s.Hex("#eaf1fb"),
+		muted:         s.Hex("#8696ae"),
+		accent:        s.Hex("#2e8bff"),
+		warning:       s.Hex("#efb348"),
+		danger:        s.Hex("#ff6470"),
+		keyword:       s.Hex("#a89cff"),
+		typeName:      s.Hex("#4fd8ca"),
+		function:      s.Hex("#66b2ff"),
+		str:           s.Hex("#73dca6"),
+		number:        s.Hex("#f0b86b"),
+		comment:       s.Hex("#62728b"),
+		markup:        s.Hex("#c6a4ff"),
+		code:          s.Hex("#dde6f4"),
+		gutter:        s.Hex("#58677e"),
+		gutterNow:     s.Hex("#eaf1fb"),
+		selection:     s.RGBA(46, 139, 255, 0.24),
+		added:         s.Hex("#27c983"),
+		changed:       s.Hex("#2e8bff"),
+		removed:       s.Hex("#ff6470"),
 	}
 }
 
@@ -172,24 +173,24 @@ func perchDarkPalette() palette {
 // blue accent, under a fine grain.
 func paperLightPalette() palette {
 	return palette{
-		background: ui.Hex("#f4f4f2"),
-		elevated:   ui.Hex("#ecece9"),
-		sidebar:    ui.Hex("#e8e8e5"),
-		hover:      ui.Hex("#deded9"),
-		border:     ui.RGBA(15, 23, 42, 0.09),
-		text:       ui.Hex("#111111"),
-		muted:      ui.Hex("#666666"),
-		accent:     ui.Hex("#3d75f0"),
-		warning:    ui.Hex("#8A5A00"),
-		danger:     ui.Hex("#B3261E"),
-		keyword:    ui.Hex("#2F5FD0"),
-		typeName:   ui.Hex("#2F6F6A"),
-		function:   ui.Hex("#3A4A6B"),
-		str:        ui.Hex("#4F6B2E"),
-		number:     ui.Hex("#8A5A00"),
-		comment:    ui.Hex("#8C8C8C"),
-		markup:     ui.Hex("#6A4FB0"),
-		fillText:   ui.Hex("#FFFFFF"),
+		background: s.Hex("#f4f4f2"),
+		elevated:   s.Hex("#ecece9"),
+		sidebar:    s.Hex("#e8e8e5"),
+		hover:      s.Hex("#deded9"),
+		border:     s.RGBA(15, 23, 42, 0.09),
+		text:       s.Hex("#111111"),
+		muted:      s.Hex("#666666"),
+		accent:     s.Hex("#3d75f0"),
+		warning:    s.Hex("#8A5A00"),
+		danger:     s.Hex("#B3261E"),
+		keyword:    s.Hex("#2F5FD0"),
+		typeName:   s.Hex("#2F6F6A"),
+		function:   s.Hex("#3A4A6B"),
+		str:        s.Hex("#4F6B2E"),
+		number:     s.Hex("#8A5A00"),
+		comment:    s.Hex("#8C8C8C"),
+		markup:     s.Hex("#6A4FB0"),
+		fillText:   s.Hex("#FFFFFF"),
 		grain:      paperGrainLight,
 	}
 }
@@ -197,24 +198,24 @@ func paperLightPalette() palette {
 // paperDarkPalette is the paper theme on a dark sheet.
 func paperDarkPalette() palette {
 	return palette{
-		background: ui.Hex("#181818"),
-		elevated:   ui.Hex("#202020"),
-		sidebar:    ui.Hex("#141414"),
-		hover:      ui.Hex("#2C2C2C"),
-		border:     ui.RGBA(255, 255, 255, 0.09),
-		text:       ui.Hex("#EDEDED"),
-		muted:      ui.Hex("#A0A0A0"),
-		accent:     ui.Hex("#7AA2FF"),
-		warning:    ui.Hex("#D9A441"),
-		danger:     ui.Hex("#E5705F"),
-		keyword:    ui.Hex("#7AA2FF"),
-		typeName:   ui.Hex("#7CC4BC"),
-		function:   ui.Hex("#C6CFE0"),
-		str:        ui.Hex("#A9C77A"),
-		number:     ui.Hex("#DDB061"),
-		comment:    ui.Hex("#707070"),
-		markup:     ui.Hex("#C3A0E0"),
-		fillText:   ui.Hex("#111111"),
+		background: s.Hex("#181818"),
+		elevated:   s.Hex("#202020"),
+		sidebar:    s.Hex("#141414"),
+		hover:      s.Hex("#2C2C2C"),
+		border:     s.RGBA(255, 255, 255, 0.09),
+		text:       s.Hex("#EDEDED"),
+		muted:      s.Hex("#A0A0A0"),
+		accent:     s.Hex("#7AA2FF"),
+		warning:    s.Hex("#D9A441"),
+		danger:     s.Hex("#E5705F"),
+		keyword:    s.Hex("#7AA2FF"),
+		typeName:   s.Hex("#7CC4BC"),
+		function:   s.Hex("#C6CFE0"),
+		str:        s.Hex("#A9C77A"),
+		number:     s.Hex("#DDB061"),
+		comment:    s.Hex("#707070"),
+		markup:     s.Hex("#C3A0E0"),
+		fillText:   s.Hex("#111111"),
 		grain:      paperGrainDark,
 	}
 }
@@ -222,46 +223,46 @@ func paperDarkPalette() palette {
 // warmLightPalette is warm paper with cobalt accents for long reading sessions.
 func warmLightPalette() palette {
 	return palette{
-		background: ui.Hex("#fbfaf7"),
-		elevated:   ui.Hex("#f3f1eb"),
-		sidebar:    ui.Hex("#efece5"),
-		hover:      ui.Hex("#e7e3da"),
-		border:     ui.RGBA(42, 40, 36, 0.10),
-		text:       ui.Hex("#2a2824"),
-		muted:      ui.Hex("#787268"),
-		accent:     ui.Hex("#1464f0"),
-		warning:    ui.Hex("#9A6A10"),
-		danger:     ui.Hex("#B3382C"),
-		keyword:    ui.Hex("#A8461F"),
-		typeName:   ui.Hex("#1F7A6D"),
-		function:   ui.Hex("#2F5FA8"),
-		str:        ui.Hex("#55792A"),
-		number:     ui.Hex("#9A6A10"),
-		comment:    ui.Hex("#9A9487"),
-		markup:     ui.Hex("#7A4A9E"),
+		background: s.Hex("#fbfaf7"),
+		elevated:   s.Hex("#f3f1eb"),
+		sidebar:    s.Hex("#efece5"),
+		hover:      s.Hex("#e7e3da"),
+		border:     s.RGBA(42, 40, 36, 0.10),
+		text:       s.Hex("#2a2824"),
+		muted:      s.Hex("#787268"),
+		accent:     s.Hex("#1464f0"),
+		warning:    s.Hex("#9A6A10"),
+		danger:     s.Hex("#B3382C"),
+		keyword:    s.Hex("#A8461F"),
+		typeName:   s.Hex("#1F7A6D"),
+		function:   s.Hex("#2F5FA8"),
+		str:        s.Hex("#55792A"),
+		number:     s.Hex("#9A6A10"),
+		comment:    s.Hex("#9A9487"),
+		markup:     s.Hex("#7A4A9E"),
 	}
 }
 
 // warmDarkPalette is warm graphite with soft cobalt accents.
 func warmDarkPalette() palette {
 	return palette{
-		background: ui.Hex("#1c1b19"),
-		elevated:   ui.Hex("#24221f"),
-		sidebar:    ui.Hex("#161513"),
-		hover:      ui.Hex("#2d2b27"),
-		border:     ui.RGBA(255, 250, 240, 0.095),
-		text:       ui.Hex("#e7e2d9"),
-		muted:      ui.Hex("#938d82"),
-		accent:     ui.Hex("#4a9dff"),
-		warning:    ui.Hex("#D9A441"),
-		danger:     ui.Hex("#E5705F"),
-		keyword:    ui.Hex("#E59068"),
-		typeName:   ui.Hex("#6CC4B4"),
-		function:   ui.Hex("#8DB4EA"),
-		str:        ui.Hex("#A9C77A"),
-		number:     ui.Hex("#DDB061"),
-		comment:    ui.Hex("#6F6A60"),
-		markup:     ui.Hex("#C3A0E0"),
+		background: s.Hex("#1c1b19"),
+		elevated:   s.Hex("#24221f"),
+		sidebar:    s.Hex("#161513"),
+		hover:      s.Hex("#2d2b27"),
+		border:     s.RGBA(255, 250, 240, 0.095),
+		text:       s.Hex("#e7e2d9"),
+		muted:      s.Hex("#938d82"),
+		accent:     s.Hex("#4a9dff"),
+		warning:    s.Hex("#D9A441"),
+		danger:     s.Hex("#E5705F"),
+		keyword:    s.Hex("#E59068"),
+		typeName:   s.Hex("#6CC4B4"),
+		function:   s.Hex("#8DB4EA"),
+		str:        s.Hex("#A9C77A"),
+		number:     s.Hex("#DDB061"),
+		comment:    s.Hex("#6F6A60"),
+		markup:     s.Hex("#C3A0E0"),
 	}
 }
 
@@ -292,13 +293,13 @@ func grainImage(strength float32, dark bool) *image.RGBA {
 
 // grainView lays the theme's grain over the window, where the pointer passes
 // through it.
-func (a *App) grainView(c *ui.Context) {
+func (a *App) grainView() {
 	grain := a.look.grain
 	if grain == nil {
 		return
 	}
 	size := float32(grainTile)
-	ui.Box(c.Key("grain")).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().IgnoreInput(true).AccessHidden(true).
+	ui.Box().Key("grain").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).PassThrough(true).IgnoreInput(true).AccessHidden(true).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			for y := float32(0); y < r.H; y += size {
 				for x := float32(0); x < r.W; x += size {
@@ -315,7 +316,7 @@ func themePreview(p *ui.Painter, r ui.Rect, colors palette) {
 	p.Fill(r, colors.sidebar, 0)
 	rail := r.W * 0.30
 	// Mini traffic light dots in the glass sidebar header.
-	for i, c := range []ui.Color{ui.Hex("#FF5F57"), ui.Hex("#FEBC2E"), ui.Hex("#28C840")} {
+	for i, c := range []s.Color{s.Hex("#FF5F57"), s.Hex("#FEBC2E"), s.Hex("#28C840")} {
 		p.Fill(ui.Rect{X: r.X + 7 + float32(i)*6, Y: r.Y + 7, W: 3.5, H: 3.5}, c, 1.75)
 	}
 	// Floating rounded editor stage card.
@@ -336,14 +337,14 @@ func themePreview(p *ui.Painter, r ui.Rect, colors palette) {
 	}
 	lines := []struct {
 		indent float32
-		parts  []ui.Color
+		parts  []s.Color
 		widths []float32
 	}{
-		{0, []ui.Color{colors.keyword, colors.function}, []float32{14, 26}},
-		{8, []ui.Color{colors.typeName, colors.code}, []float32{20, 18}},
-		{8, []ui.Color{colors.keyword, colors.str}, []float32{12, 34}},
-		{8, []ui.Color{colors.comment}, []float32{42}},
-		{0, []ui.Color{colors.number, colors.code}, []float32{10, 24}},
+		{0, []s.Color{colors.keyword, colors.function}, []float32{14, 26}},
+		{8, []s.Color{colors.typeName, colors.code}, []float32{20, 18}},
+		{8, []s.Color{colors.keyword, colors.str}, []float32{12, 34}},
+		{8, []s.Color{colors.comment}, []float32{42}},
+		{0, []s.Color{colors.number, colors.code}, []float32{10, 24}},
 	}
 	for row, line := range lines {
 		x := panel.X + 8 + line.indent

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -75,23 +76,25 @@ func (a *App) showSettings() {
 
 // showSettingsPage opens the settings directly on page.
 func (a *App) showSettingsPage(page settingsPage) {
-	a.languages = languagesPage{}
-	a.shortcutEdit = shortcutEdit{}
-	a.cliChecked = false
-	a.settingsOpen = true
+	a.languages.reset()
+	a.shortcutEdit.clear()
+	a.setCLIStatus("", false)
+	if page == settingsUpdates {
+		bumpSignal(a.updaterRevSig)
+	}
+	a.setSettingsOpen(true)
 	a.chooseSettingsPage(page)
 }
 
 // chooseSettingsPage shows a page, finding out what it lists the first time.
 func (a *App) chooseSettingsPage(page settingsPage) {
-	a.shortcutEdit = shortcutEdit{}
-	a.settingsPage = page
+	a.shortcutEdit.clear()
+	a.setSettingsPage(page)
 	if page == settingsLanguages && !a.languages.open {
 		a.showLanguages()
 	}
 	if page == settingsUpdates && !a.cliChecked {
-		a.cliPath = cliInstalledPath()
-		a.cliChecked = true
+		a.setCLIStatus(cliInstalledPath(), true)
 	}
 }
 
@@ -110,7 +113,7 @@ func (a *App) toggleSidebar() {
 		return
 	}
 	wasShowing := a.showsChangesPanel()
-	a.sidebarHidden = !a.sidebarHidden
+	a.setSidebarHidden(!a.sidebarHidden)
 	a.followGitPageVisibility(wasShowing)
 }
 
@@ -136,8 +139,10 @@ func (a *App) resetFontSize() {
 func (a *App) setWindowSettings(next settings.Settings) {
 	if !maps.Equal(a.settings.Shortcuts, next.Shortcuts) {
 		a.editorBindings = editorShortcutBindings(next)
+		a.shortcutRevSig.Set(a.shortcutRevSig.Peek() + 1)
 	}
 	a.settings = next
+	a.settingsSig.Set(next)
 }
 
 // toggleDiffLayout switches the diff viewer between unified and side-by-side
@@ -154,20 +159,18 @@ func (a *App) toggleDiffLayout() {
 
 // diffLayoutButtonView builds the compact toolbar button that toggles between
 // unified and side-by-side diff layouts.
-func (a *App) diffLayoutButtonView(c *ui.Context) {
-	split := a.settings.DiffLayout == settings.DiffSplit
-	label := locales.SwitchToSplitDiff()
-	if split {
-		label = locales.SwitchToUnifiedDiff()
+func (a *App) diffLayoutButtonView() {
+	splitFn := func() bool {
+		return a.settingsSig.Get().DiffLayout == settings.DiffSplit
 	}
-	if a.pathBarButton(c, symSplitRight, label, split).Clicked() {
+	a.pathBarButton(symSplitRight, locales.SwitchToSplitDiff(), splitFn, func() {
 		a.toggleDiffLayout()
-	}
+	})
 }
 
 // codeFont returns the font of code in the current settings.
-func (a *App) codeFont() ui.Font {
-	return ui.Font{Size: float32(a.settings.FontSize)}
+func (a *App) codeFont() editor.Font {
+	return editor.Font{Size: float32(a.settings.FontSize)}
 }
 
 // applyEditorSettings gives an editor the current settings.
@@ -193,13 +196,13 @@ func (a *App) applyDiffSettings(diff *editor.DiffState) {
 // settingsShellBackground returns the calm, uniform outer frame surface of the
 // Settings sheet so background editor/sidebar seams never bleed through the
 // navigation rail.
-func (a *App) settingsShellBackground() ui.Color {
-	colors := a.look.palette
-	if a.look.theme.Dark {
+func (a *App) settingsShellBackground() s.Color {
+	colors := a.currentPalette()
+	if a.currentLook().theme.Dark {
 		return colors.sidebar
 	}
-	if a.settings.Theme == settings.ThemePerch {
-		return ui.Hex("#e9eff7")
+	if a.settingsSig.Get().Theme == settings.ThemePerch {
+		return s.Hex("#e9eff7")
 	}
 	return colors.sidebar
 }
@@ -207,22 +210,22 @@ func (a *App) settingsShellBackground() ui.Color {
 // settingsStageBackground returns the lifted inner canvas of the floating
 // Settings island so both the rail and the elevated preference cards read with
 // three clean tonal steps.
-func (a *App) settingsStageBackground() ui.Color {
-	colors := a.look.palette
-	if a.look.theme.Dark {
+func (a *App) settingsStageBackground() s.Color {
+	colors := a.currentPalette()
+	if a.currentLook().theme.Dark {
 		return colors.background
 	}
-	if a.settings.Theme == settings.ThemePerch {
-		return ui.Hex("#f5f8fc")
+	if a.settingsSig.Get().Theme == settings.ThemePerch {
+		return s.Hex("#f5f8fc")
 	}
 	return colors.elevated
 }
 
 // settingsCardBackground returns the elevated surface of preference cards
 // floating on top of the Settings stage canvas.
-func (a *App) settingsCardBackground() ui.Color {
-	colors := a.look.palette
-	if a.look.theme.Dark {
+func (a *App) settingsCardBackground() s.Color {
+	colors := a.currentPalette()
+	if a.currentLook().theme.Dark {
 		return colors.elevated
 	}
 	return colors.background
@@ -230,239 +233,343 @@ func (a *App) settingsCardBackground() ui.Color {
 
 // settingsRecessedBackground returns a quiet recessed fill inside cards (for
 // example release notes wells or live typography previews).
-func (a *App) settingsRecessedBackground() ui.Color {
-	colors := a.look.palette
-	if a.look.theme.Dark {
+func (a *App) settingsRecessedBackground() s.Color {
+	colors := a.currentPalette()
+	if a.currentLook().theme.Dark {
 		return colors.background
 	}
 	return colors.elevated
 }
 
-func (a *App) settingsView(c *ui.Context) {
-	if !a.settingsOpen {
-		return
-	}
-	colors := a.look.palette
-	ui.DialogBase(c, &a.settingsOpen, func(backdrop ui.Element, panel ui.Element) {
-		if a.look.theme.Dark {
-			backdrop.Background(ui.RGBA(0, 0, 0, 0.50))
-		} else {
-			backdrop.Background(ui.RGBA(14, 24, 44, 0.28))
-		}
-		panel.WidthPercent(settingsWidthPart).MaxWidth(settingsMaxWidth).
-			HeightPercent(settingsHeightPart).MaxHeight(settingsMaxHeight).
-			Radius(radiusDialog).Clip().Background(a.settingsShellBackground()).
-			Label(locales.SettingsTitle())
-		if a.look.theme.Dark {
-			panel.Border(1, ui.RGBA(208, 226, 255, 0.13)).
-				Shadow(0, 26, 68, 0, ui.RGBA(0, 0, 0, 0.58))
-		} else {
-			panel.Border(1, colors.chromeBorder).
-				Shadow(0, 22, 60, 0, ui.RGBA(14, 24, 44, 0.22))
-		}
-		ui.Row(c).Fill().Children(func() {
-			a.settingsRailView(c)
-			a.settingsPageView(c)
+func (a *App) settingsView() {
+	ui.Watch(a.settingsOpenSig.Get, func(open bool, _ bool) {
+		a.settingsOpen = open
+	})
+	ui.DialogBase(a.settingsOpenSig, func(backdrop ui.Element, panel ui.Element) {
+		backdrop.Style(
+			s.Background(func() s.Color {
+				if a.currentLook().theme.Dark {
+					return s.RGBA(0, 0, 0, 0.50)
+				}
+				return s.RGBA(14, 24, 44, 0.28)
+			}),
+		)
+		panel.Label(locales.SettingsTitle()).Style(
+			s.Width(s.Percent(settingsWidthPart)),
+			s.MaxWidth(settingsMaxWidth),
+			s.Height(s.Percent(settingsHeightPart)),
+			s.MaxHeight(settingsMaxHeight),
+			s.Radius(radiusDialog),
+			s.Overflow(s.Clip),
+			s.Background(a.settingsShellBackground),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
+				if a.currentLook().theme.Dark {
+					return s.RGBA(208, 226, 255, 0.13)
+				}
+				return a.currentPalette().chromeBorder
+			}),
+			s.Shadow(func() s.BoxShadow {
+				if a.currentLook().theme.Dark {
+					return s.BoxShadow{X: 0, Y: 26, Blur: 68, Spread: 0, Color: s.RGBA(0, 0, 0, 0.58)}
+				}
+				return s.BoxShadow{X: 0, Y: 22, Blur: 60, Spread: 0, Color: s.RGBA(14, 24, 44, 0.22)}
+			}),
+		)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.settingsRailView()
+			a.settingsPageView()
 		})
 	})
 }
 
 // settingsRailView lists the pages of Settings on a clean uniform rail with a
 // single vertical optical axis from title through icons to the Perch footer.
-func (a *App) settingsRailView(c *ui.Context) {
-	colors := a.look.palette
-	ui.Column(c).Width(settingsRailWidth).Shrink(0).FillHeight().Gap(2).Padding(18, 12, 14, 14).Children(func() {
-		ui.Text(c, locales.SettingsTitle()).FontSize(13).FontWeight(600).
-			TextColor(colors.muted).Padding(2, 10, 12, 10)
+func (a *App) settingsRailView() {
+	ui.Column().Style(s.Width(settingsRailWidth), s.NoShrink(true), s.Height(s.Fill), s.Gap(2), s.Padding(18, 12, 14, 14)).Children(func() {
+		ui.Text(locales.SettingsTitle()).Style(
+			s.FontSize(13),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.Padding(2, 10, 12, 10),
+		)
 		for _, item := range settingsNavItems() {
-			c.Key(item.label)
-			a.settingsNavRow(c, item)
+			a.settingsNavRow(item)
 		}
-		ui.Spacer(c)
-		a.settingsRailFooter(c)
+		ui.Spacer()
+		a.settingsRailFooter()
 	})
 }
 
-func (a *App) settingsNavRow(c *ui.Context, item settingsNavItem) {
-	colors := a.look.palette
-	accent := a.activeAccent(c)
-	chosen := a.settingsPage == item.page
-	row := ui.Row(c).FillWidth().Height(settingsNavHeight).Gap(10).Padding(0, 10).
-		AlignItems(ui.Center).Radius(9).Label(item.label)
-	switch {
-	case chosen:
-		if a.look.theme.Dark {
-			row.Background(ui.RGBA(255, 255, 255, 0.10)).
-				Border(1, ui.RGBA(208, 226, 255, 0.12))
-		} else {
-			row.Background(colors.background).
-				Border(1, colors.border.Alpha(0.75)).
-				Shadow(0, 1, 3, 0, ui.RGBA(14, 24, 44, 0.06))
-		}
-	case row.Hovered():
-		row.Background(a.sidebarPillFill(true))
-	}
-	if row.Clicked() {
+func (a *App) settingsNavRow(item settingsNavItem) {
+	chosenFn := func() bool { return a.settingsPageSig.Get() == item.page }
+	ui.Row().Key(item.label).Label(item.label).Style(
+		s.Width(s.Fill),
+		s.Height(settingsNavHeight),
+		s.Gap(10),
+		s.Padding(0, 10),
+		s.Align(s.Center),
+		s.Radius(9),
+		s.Dynamic(func() s.Attr {
+			if !chosenFn() {
+				return s.Of()
+			}
+			if a.currentLook().theme.Dark {
+				return s.Of(
+					s.Background(s.RGBA(255, 255, 255, 0.10)),
+					s.BorderWidth(1),
+					s.BorderColor(s.RGBA(208, 226, 255, 0.12)),
+				)
+			}
+			colors := a.currentPalette()
+			return s.Of(
+				s.Background(colors.background),
+				s.BorderWidth(1),
+				s.BorderColor(colors.border.Alpha(0.75)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(14, 24, 44, 0.06)}),
+			)
+		}),
+		hoverBg(func() s.Color {
+			if chosenFn() {
+				if a.currentLook().theme.Dark {
+					return s.RGBA(255, 255, 255, 0.10)
+				}
+				return a.currentPalette().background
+			}
+			return a.sidebarPillFill(true)
+		}),
+	).OnClick(func() {
 		a.chooseSettingsPage(item.page)
-	}
-	row.Children(func() {
-		iconTint := colors.muted
-		textTint, weight := colors.text.Alpha(0.82), 500
-		if chosen {
-			iconTint = accent
-			textTint, weight = colors.text, 600
-		} else if row.Hovered() {
-			iconTint = colors.text
-			textTint = colors.text
-		}
-		ui.Box(c).Size(18, 18).Center().Shrink(0).Children(func() {
-			chromeIconView(c, item.icon, 14.5, iconTint)
+	}).Children(func() {
+		ui.Box().Style(s.Width(18), s.Height(18), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+			chromeIconBound(item.icon, 14.5, func() s.Color {
+				if chosenFn() {
+					return a.activeAccent()
+				}
+				return a.currentPalette().muted
+			})
 		})
-		ui.Text(c, item.label).FontSize(13).FontWeight(weight).TextColor(textTint).MaxLines(1)
+		ui.Text(item.label).Style(
+			s.FontSize(13),
+			s.FontWeight(func() s.Weight {
+				if chosenFn() {
+					return 600
+				}
+				return 500
+			}),
+			s.TextColor(func() s.Color {
+				colors := a.currentPalette()
+				if chosenFn() {
+					return colors.text
+				}
+				return colors.text.Alpha(0.82)
+			}),
+			s.MaxLines(1),
+		)
 
 		if item.page == settingsUpdates {
-			a.settingsUpdatesNavBadge(c, accent)
+			a.settingsUpdatesNavBadge()
 		}
 	})
 }
 
-func (a *App) settingsUpdatesNavBadge(c *ui.Context, accent ui.Color) {
+func (a *App) settingsUpdatesNavBadge() {
 	if a.updater == nil {
 		return
 	}
-	snap := a.updater.snapshot()
-	switch snap.phase {
-	case updaterReady:
-		emerald := a.look.palette.added
-		if emerald.A == 0 {
-			emerald = ui.Hex("#129b58")
+	ui.Show(func() bool {
+		a.updater.initSignals()
+		a.updater.revSig.Get()
+		switch a.updater.snapshot().phase {
+		case updaterReady, updaterAvailable, updaterDownloading, updaterInstalling:
+			return true
+		default:
+			return false
 		}
-		ui.Spacer(c)
-		ui.Box(c).Size(7, 7).Radius(3.5).Background(emerald).Shrink(0)
-	case updaterAvailable, updaterDownloading, updaterInstalling:
-		ui.Spacer(c)
-		ui.Box(c).Size(7, 7).Radius(3.5).Background(accent).Shrink(0)
-	}
+	}, func() {
+		ui.Spacer()
+		ui.Box().Style(
+			s.Width(7),
+			s.Height(7),
+			s.Radius(3.5),
+			s.NoShrink(true),
+			s.Background(func() s.Color {
+				a.updater.initSignals()
+				a.updater.revSig.Get()
+				if a.updater.snapshot().phase == updaterReady {
+					if emerald := a.currentPalette().added; emerald.A != 0 {
+						return emerald
+					}
+					return s.Hex("#129b58")
+				}
+				return a.activeAccent()
+			}),
+		)
+	})
 }
 
-func (a *App) settingsRailFooter(c *ui.Context) {
-	colors := a.look.palette
-	ui.Column(c).FillWidth().Padding(12, 10, 2, 10).Gap(0).
-		BorderWidth(1, 0, 0, 0).BorderColor(colors.border.Alpha(0.70)).Children(func() {
-		ui.Row(c).FillWidth().Gap(9).AlignItems(ui.Center).Children(func() {
-			appIconView(c, 20)
-			ui.Text(c, "Perch").FontSize(12.5).FontWeight(600).TextColor(colors.text)
-			ui.Spacer(c)
-			ui.Text(c, a.appVersionShort()).Font("monospace").FontSize(11).TextColor(colors.muted)
+func (a *App) settingsRailFooter() {
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Padding(12, 10, 2, 10),
+		s.Gap(0),
+		s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.70) }),
+		s.BorderWidth(1, 0, 0, 0),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
+			appIconView(20)
+			ui.Text("Perch").Style(
+				s.FontSize(12.5),
+				s.FontWeight(600),
+				s.TextColor(func() s.Color { return a.currentPalette().text }),
+			)
+			ui.Spacer()
+			ui.Text(a.appVersionShort()).Style(
+				s.Font("monospace"),
+				s.FontSize(11),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
 		})
 	})
 }
 
 // settingsPageView floats the active preference stage as a rounded inner
 // island inside the Liquid Glass Settings sheet, echoing Perch's main stage.
-func (a *App) settingsPageView(c *ui.Context) {
-	colors := a.look.palette
-	item := settingsNavItems()[a.settingsPage]
-	stageBg := a.settingsStageBackground()
-
-	ui.Box(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).FillHeight().Padding(8, 8, 8, 0).Children(func() {
-		island := ui.Column(c).Fill().Radius(radiusCard).Background(stageBg).
-			Border(1, colors.chromeBorder).Clip()
-		if a.usesGlassChrome() && !a.look.theme.Dark {
-			island.Shadow(0, 2, 12, 0, ui.RGBA(15, 23, 42, 0.06))
-		}
+func (a *App) settingsPageView() {
+	ui.Box().Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Padding(8, 8, 8, 0)).Children(func() {
+		island := ui.Column().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Radius(radiusCard),
+			s.Background(a.settingsStageBackground),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color { return a.currentPalette().chromeBorder }),
+			s.Overflow(s.Clip),
+			s.Dynamic(func() s.Attr {
+				if a.usesGlassChrome() && !a.currentLook().theme.Dark {
+					return s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 12, Spread: 0, Color: s.RGBA(15, 23, 42, 0.06)})
+				}
+				return s.Of()
+			}),
+		)
 		island.Children(func() {
-			a.settingsPageHeader(c, item)
-			ui.Box(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Clip().Children(func() {
-				c.Key(item.label + a.shortcutEdit.action.id)
-				ui.Scroll(c).Fill().Children(func() {
-					ui.Column(c).FillWidth().Gap(16).Padding(14, settingsPagePad, settingsPagePad, settingsPagePad).Children(func() {
-						a.settingsPageContent(c)
+			ui.DynamicOn(a.settingsPageSig.Get, func(page settingsPage) {
+				item := settingsNavItems()[page]
+				a.settingsPageHeader(item)
+				ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+					ui.ScrollView().Key(item.label).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(14, settingsPagePad, settingsPagePad, settingsPagePad)).Children(func() {
+							a.settingsPageContent(page)
+						})
 					})
+					a.scrollEdgeTop(14)
 				})
-				a.scrollEdgeTop(c, stageBg, 14)
 			})
 		})
 	})
 }
 
-func (a *App) settingsPageHeader(c *ui.Context, item settingsNavItem) {
-	colors := a.look.palette
-	ui.Row(c).FillWidth().Height(66).Shrink(0).Padding(0, 18, 0, settingsPagePad).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors.border.Alpha(0.75)).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, item.label).FontSize(17).FontWeight(600).LetterSpacing(-0.2)
+func (a *App) settingsPageHeader(item settingsNavItem) {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(66),
+		s.NoShrink(true),
+		s.Padding(0, 18, 0, settingsPagePad),
+		s.Align(s.Center),
+		s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.75) }),
+		s.BorderWidth(0, 0, 1, 0),
+	).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(item.label).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.2))
 			if item.description != "" {
-				ui.Text(c, item.description).FontSize(smallFontSize - 0.5).TextColor(colors.muted).MaxLines(1)
+				ui.Text(item.description).Style(
+					s.FontSize(smallFontSize-0.5),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+				)
 			}
 		})
-		button := ui.ButtonBase(c).Size(28, 28).Center().Radius(radiusPill).Shrink(0).
-			Role(ui.RoleButton).Label(locales.CloseSettings())
-		hovered := button.Hovered()
-		if hovered {
-			button.Background(a.sidebarPillFill(true)).Border(1, colors.border)
-		} else {
-			button.Background(a.sidebarPillFill(false)).Border(1, colors.border.Alpha(0.75))
-		}
-		if button.Clicked() {
-			a.settingsOpen = false
-		}
-		tint := colors.muted
-		if hovered {
-			tint = colors.text
-		}
-		button.Children(func() { chromeIconView(c, symClose, 11, tint) })
+		ui.ButtonBase().Role(ui.RoleButton).Label(locales.CloseSettings()).
+			Style(
+				s.Width(28),
+				s.Height(28),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Radius(radiusPill),
+				s.NoShrink(true),
+				s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+				s.BorderWidth(1),
+				s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.75) }),
+				s.Dynamic(func() s.Attr {
+					return s.Hover(
+						s.Background(a.sidebarPillFill(true)),
+						s.BorderColor(a.currentPalette().border),
+					)
+				}),
+			).
+			OnClick(func() {
+				a.setSettingsOpen(false)
+			}).
+			Children(func() {
+				chromeIconBound(symClose, 11, func() s.Color { return a.currentPalette().muted })
+			})
 	})
 }
 
-func (a *App) settingsPageContent(c *ui.Context) {
-	switch a.settingsPage {
+func (a *App) settingsPageContent(page settingsPage) {
+	switch page {
 	case settingsEditor:
-		a.editorPreviewCard(c)
-		a.settingsGroup(c, locales.SectionEditor(),
-			settingLine{label: locales.SettingFontSize(), detail: locales.SettingFontSizeDetail(), control: func() { a.fontSizeControl(c) }},
-			settingLine{label: locales.SettingTabSize(), detail: locales.SettingTabSizeDetail(), control: func() { a.tabSizeControl(c) }},
-			settingLine{label: locales.SettingWrap(), detail: locales.SettingWrapDetail(), control: func() { a.wordWrapControl(c) }},
+		a.editorPreviewCard()
+		a.settingsGroup(locales.SectionEditor(),
+			settingLine{label: locales.SettingFontSize(), detail: locales.SettingFontSizeDetail(), control: func() { a.fontSizeControl() }},
+			settingLine{label: locales.SettingTabSize(), detail: locales.SettingTabSizeDetail(), control: func() { a.tabSizeControl() }},
+			settingLine{label: locales.SettingWrap(), detail: locales.SettingWrapDetail(), control: func() { a.wordWrapControl() }},
 		)
-		a.settingsGroup(c, locales.SectionReading(),
-			settingLine{label: locales.SettingMarkdown(), detail: locales.SettingMarkdownDetail(), control: func() { a.markdownViewControl(c) }},
-			settingLine{label: locales.SettingDiff(), detail: locales.SettingDiffDetail(), control: func() { a.diffLayoutControl(c) }},
+		a.settingsGroup(locales.SectionReading(),
+			settingLine{label: locales.SettingMarkdown(), detail: locales.SettingMarkdownDetail(), control: func() { a.markdownViewControl() }},
+			settingLine{label: locales.SettingDiff(), detail: locales.SettingDiffDetail(), control: func() { a.diffLayoutControl() }},
 		)
 	case settingsShortcuts:
-		a.shortcutSettingsView(c)
+		a.shortcutSettingsView()
 	case settingsLanguages:
-		a.languagesContent(c)
+		a.languagesContent()
 	case settingsUpdates:
-		a.updatesSettingsView(c)
+		a.updatesSettingsView()
 	default:
-		a.themeGroup(c)
-		a.settingsGroup(c, "",
-			settingLine{label: locales.SettingMaterial(), detail: locales.SettingMaterialDetail(), control: func() { a.materialControl(c) }},
-			settingLine{label: locales.SettingColorMode(), control: func() { a.appearanceControl(c) }},
-			settingLine{label: locales.SettingLanguage(), control: func() { a.languageControl(c) }},
+		a.themeGroup()
+		a.settingsGroup("",
+			settingLine{label: locales.SettingMaterial(), detail: locales.SettingMaterialDetail(), control: func() { a.materialControl() }},
+			settingLine{label: locales.SettingColorMode(), control: func() { a.appearanceControl() }},
+			settingLine{label: locales.SettingLanguage(), control: func() { a.languageControl() }},
 		)
 	}
 }
 
 // settingsTitle names a group of settings.
-func (a *App) settingsTitle(c *ui.Context, title string) {
+func (a *App) settingsTitle(title string) {
 	if title != "" {
-		ui.Text(c, title).FontSize(smallFontSize).FontWeight(600).TextColor(a.look.palette.muted).Padding(0, 4)
+		ui.Text(title).Style(
+			s.FontSize(smallFontSize),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.Padding(0, 4),
+		)
 	}
 }
 
 // settingsGroup shows rows of settings on one elevated card, under an optional
 // group title.
-func (a *App) settingsGroup(c *ui.Context, title string, lines ...settingLine) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		a.settingsTitle(c, title)
-		a.settingsCard(c, func() {
+func (a *App) settingsGroup(title string, lines ...settingLine) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		a.settingsTitle(title)
+		a.settingsCard(func() {
 			for index, line := range lines {
-				c.Key(line.label)
-				if index > 0 {
-					a.settingsInsetDivider(c)
-				}
-				a.settingLineView(c, line)
+				ui.Column().Key(line.label).Style(s.Width(s.Fill)).Children(func() {
+					if index > 0 {
+						a.settingsInsetDivider()
+					}
+					a.settingLineView(line)
+				})
 			}
 		})
 	})
@@ -470,41 +577,53 @@ func (a *App) settingsGroup(c *ui.Context, title string, lines ...settingLine) {
 
 // settingsCardElement constructs an elevated rounded preference card floating
 // above the tinted Settings stage canvas.
-func (a *App) settingsCardElement(c *ui.Context) ui.Element {
-	colors := a.look.palette
-	card := ui.Column(c).FillWidth().Radius(14).Background(a.settingsCardBackground()).Clip()
-	if a.look.theme.Dark {
-		card.Border(1, ui.RGBA(255, 255, 255, 0.08)).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.20))
-	} else {
-		card.Border(1, colors.border.Alpha(0.85)).
-			Shadow(0, 1, 3, 0, ui.RGBA(15, 23, 42, 0.045))
-	}
-	return card
+func (a *App) settingsCardElement() ui.Element {
+	return ui.Column().Style(
+		s.Width(s.Fill),
+		s.Radius(14),
+		s.Background(a.settingsCardBackground),
+		s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr {
+			if a.currentLook().theme.Dark {
+				return s.Of(
+					s.BorderWidth(1),
+					s.BorderColor(s.RGBA(255, 255, 255, 0.08)),
+					s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 8, Spread: 0, Color: s.RGBA(0, 0, 0, 0.20)}),
+				)
+			}
+			return s.Of(
+				s.BorderWidth(1),
+				s.BorderColor(a.currentPalette().border.Alpha(0.85)),
+				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(15, 23, 42, 0.045)}),
+			)
+		}),
+	)
 }
 
 // settingsCard is the rounded elevated surface that groups preference rows.
-func (a *App) settingsCard(c *ui.Context, rows func()) {
-	a.settingsCardElement(c).Children(rows)
+func (a *App) settingsCard(rows func()) {
+	a.settingsCardElement().Children(rows)
 }
 
-func (a *App) settingsInsetDivider(c *ui.Context) {
-	ui.Box(c).FillWidth().Padding(0, 16).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(a.look.palette.border.Alpha(0.75))
+func (a *App) settingsInsetDivider() {
+	ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentPalette().border.Alpha(0.75) }))
 	})
 }
 
-func (a *App) settingLineView(c *ui.Context, line settingLine) {
-	colors := a.look.palette
+func (a *App) settingLineView(line settingLine) {
 	minH, padV := float32(46), float32(8)
 	if line.detail != "" {
 		minH, padV = settingsRowHeight+2, 11
 	}
-	ui.Row(c).FillWidth().MinHeight(minH).Gap(16).Padding(padV, 16).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, line.label).FontSize(13.5).FontWeight(500).MaxLines(1)
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(minH), s.Gap(16), s.Padding(padV, 16), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(line.label).Style(s.FontSize(13.5), s.FontWeight(500), s.MaxLines(1))
 			if line.detail != "" {
-				ui.Text(c, line.detail).FontSize(smallFontSize - 0.5).TextColor(colors.muted)
+				ui.Text(line.detail).Style(
+					s.FontSize(smallFontSize-0.5),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				)
 			}
 		})
 		if line.control != nil {
@@ -514,172 +633,295 @@ func (a *App) settingLineView(c *ui.Context, line settingLine) {
 }
 
 // settingsGhostButton builds a subtle, quiet pill button for secondary actions
-// and external links inside Settings cards.
-func (a *App) settingsGhostButton(c *ui.Context, label string) ui.Element {
-	colors := a.look.palette
-	btn := ui.ButtonBase(c).Height(28).Padding(0, 11).Radius(radiusPill).Shrink(0).
-		Center().Role(ui.RoleButton).Label(label)
-	hovered := btn.Hovered()
-	if hovered {
-		btn.Background(a.sidebarPillFill(true))
-	} else {
-		btn.Background(a.sidebarPillFill(false).Alpha(0.55))
+// and external links inside Settings cards. label accepts string or func() string.
+func (a *App) settingsGhostButton(label any, onClick func()) ui.Element {
+	labelFn := func() string {
+		switch v := label.(type) {
+		case string:
+			return v
+		case func() string:
+			return v()
+		default:
+			return ""
+		}
 	}
-	tint := colors.muted
-	if hovered {
-		tint = colors.text
-	}
+	btn := ui.ButtonBase().Role(ui.RoleButton).Label(labelFn).
+		Style(
+			s.Height(28),
+			s.Padding(0, 11),
+			s.Radius(radiusPill),
+			s.NoShrink(true),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Background(func() s.Color { return a.sidebarPillFill(false).Alpha(0.55) }),
+			hoverBg(func() s.Color { return a.sidebarPillFill(true) }),
+		).
+		OnClick(onClick)
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(smallFontSize - 0.5).FontWeight(500).TextColor(tint).MaxLines(1)
+		ui.Text(labelFn).Style(
+			s.FontSize(smallFontSize-0.5),
+			s.FontWeight(500),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.MaxLines(1),
+		)
 	})
 	return btn
 }
 
 // editorPreviewCard shows a live syntax-highlighted Go snippet reflecting the
 // current font size, tab size, and line wrapping settings.
-func (a *App) editorPreviewCard(c *ui.Context) {
-	colors := a.look.palette
-	indentWidth := a.settings.TabSize
-	if indentWidth <= 0 {
-		indentWidth = 4
+func (a *App) editorPreviewCard() {
+	fontSizeFn := func() float32 { return float32(a.settingsSig.Get().FontSize) }
+	indentFn := func() string {
+		w := a.settingsSig.Get().TabSize
+		if w <= 0 {
+			w = 4
+		}
+		return strings.Repeat(" ", w)
 	}
-	indent := strings.Repeat(" ", indentWidth)
-	fontSize := float32(a.settings.FontSize)
+	maxLinesFn := func() int {
+		if a.settingsSig.Get().WordWrap {
+			return 0
+		}
+		return 1
+	}
 
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		a.settingsTitle(c, locales.EditorPreviewLabel())
-		a.settingsCardElement(c).Padding(14, 16).Gap(4).Children(func() {
-			codeLine := func(num string, spans ...ui.Span) {
-				ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, num).Width(18).Shrink(0).Font("monospace").FontSize(fontSize - 1).
-						TextColor(colors.gutter).TextAlign(ui.End)
-					el := ui.RichText(c, spans...).Grow(1).Shrink(1).MinWidth(0).Font("monospace").FontSize(fontSize)
-					if !a.settings.WordWrap {
-						el.MaxLines(1)
-					}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		a.settingsTitle(locales.EditorPreviewLabel())
+		a.settingsCardElement().Style(s.Padding(14, 16), s.Gap(4)).Children(func() {
+			codeLine := func(num string, spansFn func() []ui.Span) {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(14), s.Align(s.Start)).Children(func() {
+					ui.Text(num).Style(
+						s.Width(18),
+						s.NoShrink(true),
+						s.Font("monospace"),
+						s.FontSize(func() float32 { return fontSizeFn() - 1 }),
+						s.TextColor(func() s.Color { return a.currentPalette().gutter }),
+						s.TextAlign(s.End),
+					)
+					ui.Spans(spansFn).Style(
+						s.Grow(1),
+						s.Shrink(1),
+						s.MinWidth(0),
+						s.Font("monospace"),
+						s.FontSize(fontSizeFn),
+						s.MaxLines(maxLinesFn),
+					)
 				})
 			}
-			codeLine("1",
-				ui.Span{Text: "func ", Color: colors.keyword},
-				ui.Span{Text: "describeEditor", Color: colors.function},
-				ui.Span{Text: "(size, tabs ", Color: colors.code},
-				ui.Span{Text: "int", Color: colors.typeName},
-				ui.Span{Text: ", wrap ", Color: colors.code},
-				ui.Span{Text: "bool", Color: colors.typeName},
-				ui.Span{Text: ") ", Color: colors.code},
-				ui.Span{Text: "string", Color: colors.typeName},
-				ui.Span{Text: " {", Color: colors.code},
-			)
-			codeLine("2",
-				ui.Span{Text: indent + "// Live typography preview", Color: colors.comment},
-			)
-			codeLine("3",
-				ui.Span{Text: indent + "return ", Color: colors.keyword},
-				ui.Span{Text: "fmt.", Color: colors.code},
-				ui.Span{Text: "Sprintf", Color: colors.function},
-				ui.Span{Text: "(", Color: colors.code},
-				ui.Span{Text: `"%d px · tab %d · wrap=%v"`, Color: colors.str},
-				ui.Span{Text: ", size, tabs, wrap)", Color: colors.code},
-			)
-			codeLine("4",
-				ui.Span{Text: "}", Color: colors.code},
-			)
+			codeLine("1", func() []ui.Span {
+				colors := a.currentPalette()
+				return []ui.Span{
+					{Text: "func ", Style: s.TextColor(colors.keyword)},
+					{Text: "describeEditor", Style: s.TextColor(colors.function)},
+					{Text: "(size, tabs ", Style: s.TextColor(colors.code)},
+					{Text: "int", Style: s.TextColor(colors.typeName)},
+					{Text: ", wrap ", Style: s.TextColor(colors.code)},
+					{Text: "bool", Style: s.TextColor(colors.typeName)},
+					{Text: ") ", Style: s.TextColor(colors.code)},
+					{Text: "string", Style: s.TextColor(colors.typeName)},
+					{Text: " {", Style: s.TextColor(colors.code)},
+				}
+			})
+			codeLine("2", func() []ui.Span {
+				colors := a.currentPalette()
+				return []ui.Span{
+					{Text: indentFn() + "// Live typography preview", Style: s.TextColor(colors.comment)},
+				}
+			})
+			codeLine("3", func() []ui.Span {
+				colors := a.currentPalette()
+				return []ui.Span{
+					{Text: indentFn() + "return ", Style: s.TextColor(colors.keyword)},
+					{Text: "fmt.", Style: s.TextColor(colors.code)},
+					{Text: "Sprintf", Style: s.TextColor(colors.function)},
+					{Text: "(", Style: s.TextColor(colors.code)},
+					{Text: `"%d px · tab %d · wrap=%v"`, Style: s.TextColor(colors.str)},
+					{Text: ", size, tabs, wrap)", Style: s.TextColor(colors.code)},
+				}
+			})
+			codeLine("4", func() []ui.Span {
+				return []ui.Span{
+					{Text: "}", Style: s.TextColor(a.currentPalette().code)},
+				}
+			})
 		})
 	})
 }
 
 // themeGroup chooses the theme from a small window of each. The arrow keys
 // move the choice while a window has the keyboard.
-func (a *App) themeGroup(c *ui.Context) {
+func (a *App) themeGroup() {
 	choices := themeChoices()
-	chosen := max(slices.IndexFunc(choices, func(choice themeChoice) bool { return choice.id == a.settings.Theme }), 0)
-	selected := chosen
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		a.settingsTitle(c, locales.SettingTheme())
-		tiles := ui.SegmentedBase(c.Key("themes"), &selected, len(choices))
-		tiles.Track.FillWidth().Wrap().Gap(12).AlignItems(ui.Start).Label(locales.SettingTheme()).Children(func() {
+	themeIndex := func(id settings.Theme) int {
+		return max(slices.IndexFunc(choices, func(choice themeChoice) bool { return choice.id == id }), 0)
+	}
+	selectedSig := ui.NewSignal(themeIndex(a.settings.Theme))
+	ui.Watch(func() settings.Theme { return a.settingsSig.Get().Theme }, func(id settings.Theme, _ settings.Theme) {
+		selectedSig.Set(themeIndex(id))
+	})
+	ui.Watch(selectedSig.Get, func(idx int, _ int) {
+		if idx >= 0 && idx < len(choices) && choices[idx].id != a.settings.Theme {
+			next := a.settings
+			next.Theme = choices[idx].id
+			a.updateSettings(next)
+		}
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		a.settingsTitle(locales.SettingTheme())
+		tiles := ui.SegmentedBase(selectedSig)
+		tiles.Group.Key("themes").Label(locales.SettingTheme()).Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Gap(12),
+			s.Align(s.Start),
+		).Children(func() {
 			for index, choice := range choices {
-				a.themeTile(c, tiles.Segment(index), choice, index == selected)
+				idx := index
+				a.themeTile(tiles.Segment(), choice, func() bool { return idx == selectedSig.Get() })
 			}
 		})
 	})
-	if selected != chosen {
-		next := a.settings
-		next.Theme = choices[selected].id
-		a.updateSettings(next)
-	}
 }
 
-func (a *App) themeTile(c *ui.Context, tile ui.Element, choice themeChoice, chosen bool) {
-	colors := a.look.palette
-	accent := a.activeAccent(c)
-	preview := paletteFor(choice.id, c.Theme().Dark)
-	tile.Column().Width(themeTileWidth).Shrink(0).Padding(8).Gap(8).AlignItems(ui.Start).
-		Radius(14).Background(a.settingsCardBackground()).
-		Label(choice.name()).Tooltip(choice.about())
-	hovered := tile.Hovered()
-	switch {
-	case chosen:
-		tile.Border(2, accent).Shadow(0, 4, 14, 0, accent.Alpha(0.16))
-	case hovered:
-		tile.Border(1, colors.muted.Alpha(0.55))
-	default:
-		tile.Border(1, colors.border.Alpha(0.85))
-	}
-	tile.Children(func() {
-		ui.Box(c.Key("preview")).FillWidth().Height(themeTileHeight - 16).Shrink(0).Children(func() {
-			ui.Box(c.Key("window")).Fill().Radius(radiusSmall + 2).Clip().
-				Draw(func(p *ui.Painter, r ui.Rect) { themePreview(p, r, preview) })
-			ui.Box(c.Key("edge")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(radiusSmall+2).
-				Border(1, preview.border).PassThrough()
-			if chosen {
-				badge := ui.Box(c.Key("chosen")).Absolute().Top(6).Right(6).Size(18, 18).Radius(9).Center().
-					Background(accent).PassThrough()
-				badge.Children(func() {
-					chromeIconView(c, symCheck, 11, colors.accentText)
-				})
+func (a *App) themeTile(tile ui.Element, choice themeChoice, chosenFn func() bool) {
+	tile.Label(choice.name()).Tooltip(choice.about()).Style(
+		s.Direction(s.Vertical),
+		s.Width(themeTileWidth),
+		s.Shrink(0),
+		s.Padding(8),
+		s.Gap(8),
+		s.Align(s.Start),
+		s.Radius(14),
+		s.Background(a.settingsCardBackground),
+		s.Dynamic(func() s.Attr {
+			if chosenFn() {
+				accent := a.activeAccent()
+				return s.Of(
+					s.BorderWidth(2),
+					s.BorderColor(accent),
+					s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: accent.Alpha(0.16)}),
+				)
 			}
+			return s.Of(
+				s.BorderWidth(1),
+				s.BorderColor(a.currentPalette().border.Alpha(0.85)),
+			)
+		}),
+		s.Dynamic(func() s.Attr {
+			if chosenFn() {
+				return s.Of()
+			}
+			return s.Hover(
+				s.BorderWidth(1),
+				s.BorderColor(a.currentPalette().muted.Alpha(0.55)),
+			)
+		}),
+	)
+	tile.Children(func() {
+		ui.Box().Key("preview").Style(s.Width(s.Fill), s.Height(themeTileHeight-16), s.NoShrink(true)).Children(func() {
+			ui.Box().Key("window").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radiusSmall+2), s.Overflow(s.Clip)).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					themePreview(p, r, paletteFor(choice.id, a.currentLook().theme.Dark))
+				})
+			ui.Box().Key("edge").Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Radius(radiusSmall+2), s.BorderWidth(1),
+				s.BorderColor(func() s.Color { return paletteFor(choice.id, a.currentLook().theme.Dark).border }),
+			).PassThrough(true)
+			ui.Show(chosenFn, func() {
+				ui.Box().Key("chosen").Style(
+					s.Position(s.Absolute), s.Top(6), s.Right(6),
+					s.Width(18), s.Height(18), s.Radius(9),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Background(a.activeAccent),
+				).PassThrough(true).Children(func() {
+					chromeIconBound(symCheck, 11, func() s.Color { return a.currentPalette().accentText })
+				})
+			})
 		})
-		ui.Column(c.Key("name")).FillWidth().Padding(0, 2).Gap(1).Children(func() {
-			ui.Text(c, choice.name()).FontSize(13).FontWeight(600).MaxLines(1)
-			ui.Text(c, choice.about()).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(2)
+		ui.Column().Key("name").Style(s.Width(s.Fill), s.Padding(0, 2), s.Gap(1)).Children(func() {
+			ui.Text(choice.name()).Style(s.FontSize(13), s.FontWeight(600), s.MaxLines(1))
+			ui.Text(choice.about()).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.MaxLines(2),
+			)
 		})
 	})
 }
 
 // choiceControl shows options in Perch's unified Liquid Glass segmented pill
-// track and returns the one chosen.
-func (a *App) choiceControl(c *ui.Context, key string, label string, current int, labels ...string) int {
-	selected := max(current, 0)
-	parts := ui.SegmentedBase(c.Key(key), &selected, len(labels))
-	parts.Track.Height(30).Padding(2.5).Gap(2).Radius(9).Shrink(0).AlignItems(ui.Center).
-		Background(a.sidebarPillFill(false)).Label(label)
-	if !a.usesGlassChrome() {
-		parts.Track.Border(1, a.look.palette.border)
-	}
-	parts.Track.Children(func() {
+// track and calls onChoose when the user selects one.
+func (a *App) choiceControl(key string, label string, currentFn func() int, onChoose func(int), labels ...string) {
+	selectedSig := ui.NewSignal(0)
+	ui.Watch(currentFn, func(idx int, _ int) {
+		selectedSig.Set(max(idx, 0))
+	})
+	ui.Watch(selectedSig.Get, func(idx int, prev int) {
+		if idx != prev && idx != currentFn() {
+			onChoose(idx)
+		}
+	})
+	parts := ui.SegmentedBase(selectedSig)
+	parts.Group.Key(key).Label(label).Style(
+		s.Height(30),
+		s.Padding(2.5),
+		s.Gap(2),
+		s.Radius(9),
+		s.Shrink(0),
+		s.Align(s.Center),
+		s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+		s.Dynamic(func() s.Attr {
+			if !a.usesGlassChrome() {
+				return s.Of(s.BorderWidth(1), s.BorderColor(a.currentPalette().border))
+			}
+			return s.Of()
+		}),
+	).Children(func() {
 		for index, text := range labels {
-			seg := parts.Segment(index)
-			active := index == selected
-			seg.Height(25).Padding(0, 10).Radius(7).Center().Shrink(0).Label(text)
-			switch {
-			case active:
-				a.styleActivePill(seg)
-			case seg.Hovered():
-				seg.Background(a.look.palette.glassHover)
-			}
-			tint, weight := a.look.palette.muted, 500
-			if active {
-				tint, weight = a.look.palette.text, 600
-			} else if seg.Hovered() {
-				tint = a.look.palette.text
-			}
+			idx := index
+			seg := parts.Segment().Label(text).Style(
+				s.Height(25),
+				s.Padding(0, 10),
+				s.Radius(7),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Shrink(0),
+				s.Dynamic(func() s.Attr {
+					if idx == selectedSig.Get() {
+						return a.activePillAttr()
+					}
+					return s.Of()
+				}),
+				hoverBg(func() s.Color {
+					if idx == selectedSig.Get() {
+						return s.Transparent
+					}
+					return a.currentPalette().glassHover
+				}),
+			)
 			seg.Children(func() {
-				ui.Text(c, text).FontSize(smallFontSize).FontWeight(weight).TextColor(tint).MaxLines(1)
+				ui.Text(text).Style(
+					s.FontSize(smallFontSize),
+					s.FontWeight(func() s.Weight {
+						if idx == selectedSig.Get() {
+							return 600
+						}
+						return 500
+					}),
+					s.TextColor(func() s.Color {
+						colors := a.currentPalette()
+						if idx == selectedSig.Get() {
+							return colors.text
+						}
+						return colors.muted
+					}),
+					s.MaxLines(1),
+				)
 			})
 		}
 	})
-	return selected
 }
 
 func choiceIndex[T comparable](current T, values []T) int {
@@ -688,111 +930,150 @@ func choiceIndex[T comparable](current T, values []T) int {
 
 // languageControl names each language in itself, so that a person who cannot
 // read the current one still finds their own.
-func (a *App) languageControl(c *ui.Context) {
-	current := a.chosenLanguage()
+func (a *App) languageControl() {
 	values := []string{languageSystem, languageEnglish, languageChinese}
-	idx := a.choiceControl(c, "language", locales.SettingLanguage(), choiceIndex(current, values),
-		locales.FollowSystem(), "English", "简体中文")
-	if values[idx] != current {
+	a.choiceControl("language", locales.SettingLanguage(), func() int {
+		a.langRevSig.Get()
+		return choiceIndex(a.chosenLanguage(), values)
+	}, func(idx int) {
 		a.setLanguage(values[idx])
-	}
+	}, locales.FollowSystem(), "English", "简体中文")
 }
 
-func (a *App) materialControl(c *ui.Context) {
+func (a *App) materialControl() {
 	values := []settings.Material{settings.MaterialGlass, settings.MaterialSidebar, settings.MaterialSolid}
-	idx := a.choiceControl(c, "material", locales.SettingMaterial(), choiceIndex(a.settings.Material, values),
-		locales.MaterialGlass(), locales.MaterialSidebar(), locales.MaterialSolid())
-	if values[idx] != a.settings.Material {
+	a.choiceControl("material", locales.SettingMaterial(), func() int {
+		return choiceIndex(a.settingsSig.Get().Material, values)
+	}, func(idx int) {
 		next := a.settings
 		next.Material = values[idx]
 		a.updateSettings(next)
-	}
+	}, locales.MaterialGlass(), locales.MaterialSidebar(), locales.MaterialSolid())
 }
 
-func (a *App) appearanceControl(c *ui.Context) {
+func (a *App) appearanceControl() {
 	values := []settings.Appearance{settings.AppearanceSystem, settings.AppearanceLight, settings.AppearanceDark}
-	idx := a.choiceControl(c, "appearance", locales.SettingColorMode(), choiceIndex(a.settings.Appearance, values),
-		locales.FollowSystem(), locales.ThemeLight(), locales.ThemeDark())
-	if values[idx] != a.settings.Appearance {
+	a.choiceControl("appearance", locales.SettingColorMode(), func() int {
+		return choiceIndex(a.settingsSig.Get().Appearance, values)
+	}, func(idx int) {
 		next := a.settings
 		next.Appearance = values[idx]
 		a.updateSettings(next)
-	}
+	}, locales.FollowSystem(), locales.ThemeLight(), locales.ThemeDark())
 }
 
-func (a *App) fontSizeControl(c *ui.Context) {
-	colors := a.look.palette
-	capsule := ui.Row(c).Height(30).Padding(2.5).Gap(2).Radius(9).Shrink(0).AlignItems(ui.Center).
-		Background(a.sidebarPillFill(false))
-	if !a.usesGlassChrome() {
-		capsule.Border(1, colors.border)
-	}
-	capsule.Children(func() {
-		stepBtn := func(symbol string, delta int, disabled bool) {
-			btn := ui.ButtonBase(c).Size(26, 25).Radius(7).Center().Shrink(0).
-				Role(ui.RoleButton).Label(symbol).Disabled(disabled)
-			if !disabled && btn.Hovered() {
-				btn.Background(a.look.palette.glassHover)
+func (a *App) fontSizeControl() {
+	ui.Row().Style(
+		s.Height(30),
+		s.Padding(2.5),
+		s.Gap(2),
+		s.Radius(9),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+		s.Dynamic(func() s.Attr {
+			if !a.usesGlassChrome() {
+				return s.Of(s.BorderWidth(1), s.BorderColor(a.currentPalette().border))
 			}
-			tint := colors.text
-			if disabled {
-				tint = colors.muted.Alpha(0.45)
-			}
-			btn.Children(func() {
-				ui.Text(c, symbol).FontSize(14).FontWeight(600).TextColor(tint)
-			})
-			if !disabled && btn.Clicked() {
-				a.changeFontSize(delta)
-			}
+			return s.Of()
+		}),
+	).Children(func() {
+		stepBtn := func(symbol string, delta int, disabledFn func() bool) {
+			ui.ButtonBase().Role(ui.RoleButton).Label(symbol).Disabled(disabledFn).
+				Style(
+					s.Width(26),
+					s.Height(25),
+					s.Radius(7),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.NoShrink(true),
+					hoverBg(func() s.Color {
+						if disabledFn() {
+							return s.Transparent
+						}
+						return a.currentPalette().glassHover
+					}),
+				).
+				OnClick(func() {
+					if !disabledFn() {
+						a.changeFontSize(delta)
+					}
+				}).
+				Children(func() {
+					ui.Text(symbol).Style(
+						s.FontSize(14),
+						s.FontWeight(600),
+						s.TextColor(func() s.Color {
+							colors := a.currentPalette()
+							if disabledFn() {
+								return colors.muted.Alpha(0.45)
+							}
+							return colors.text
+						}),
+					)
+				})
 		}
-		stepBtn("−", -1, a.settings.FontSize <= settings.MinFontSize)
-		val := ui.Box(c).Height(25).MinWidth(52).Padding(0, 8).Radius(7).Center()
-		a.styleActivePill(val)
-		val.Children(func() {
-			ui.Text(c, fmt.Sprintf("%d px", a.settings.FontSize)).Font("monospace").FontSize(smallFontSize).FontWeight(600)
+		stepBtn("−", -1, func() bool { return a.settingsSig.Get().FontSize <= settings.MinFontSize })
+		ui.Box().Style(
+			s.Height(25),
+			s.MinWidth(52),
+			s.Padding(0, 8),
+			s.Radius(7),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Dynamic(a.activePillAttr),
+		).Children(func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("%d px", a.settingsSig.Get().FontSize)
+			}).Style(s.Font("monospace"), s.FontSize(smallFontSize), s.FontWeight(600))
 		})
-		stepBtn("+", 1, a.settings.FontSize >= settings.MaxFontSize)
+		stepBtn("+", 1, func() bool { return a.settingsSig.Get().FontSize >= settings.MaxFontSize })
 	})
 }
 
-func (a *App) tabSizeControl(c *ui.Context) {
-	idx := a.choiceControl(c, "tabSize", locales.SettingTabSize(), choiceIndex(a.settings.TabSize, settings.TabSizes),
-		locales.TabSizeAuto(), "2", "4", "8")
-	if settings.TabSizes[idx] != a.settings.TabSize {
+func (a *App) tabSizeControl() {
+	a.choiceControl("tabSize", locales.SettingTabSize(), func() int {
+		return choiceIndex(a.settingsSig.Get().TabSize, settings.TabSizes)
+	}, func(idx int) {
 		next := a.settings
 		next.TabSize = settings.TabSizes[idx]
 		a.updateSettings(next)
-	}
+	}, locales.TabSizeAuto(), "2", "4", "8")
 }
 
-func (a *App) wordWrapControl(c *ui.Context) {
-	wrap := a.settings.WordWrap
-	ui.Switch(c, &wrap).Label(locales.SettingWrap())
-	if wrap != a.settings.WordWrap {
-		next := a.settings
-		next.WordWrap = wrap
-		a.updateSettings(next)
-	}
+func (a *App) wordWrapControl() {
+	wrapSig := ui.NewSignal(a.settings.WordWrap)
+	ui.Watch(func() bool { return a.settingsSig.Get().WordWrap }, func(wrap bool, _ bool) {
+		wrapSig.Set(wrap)
+	})
+	ui.Watch(wrapSig.Get, func(wrap bool, _ bool) {
+		if wrap != a.settings.WordWrap {
+			next := a.settings
+			next.WordWrap = wrap
+			a.updateSettings(next)
+		}
+	})
+	ui.Switch(wrapSig, locales.SettingWrap())
 }
 
-func (a *App) markdownViewControl(c *ui.Context) {
+func (a *App) markdownViewControl() {
 	values := []settings.MarkdownView{settings.MarkdownPreview, settings.MarkdownSource}
-	idx := a.choiceControl(c, "markdownView", locales.SettingMarkdown(), choiceIndex(a.settings.MarkdownView, values),
-		locales.MarkdownPreview(), locales.MarkdownSource())
-	if values[idx] != a.settings.MarkdownView {
+	a.choiceControl("markdownView", locales.SettingMarkdown(), func() int {
+		return choiceIndex(a.settingsSig.Get().MarkdownView, values)
+	}, func(idx int) {
 		next := a.settings
 		next.MarkdownView = values[idx]
 		a.updateSettings(next)
-	}
+	}, locales.MarkdownPreview(), locales.MarkdownSource())
 }
 
-func (a *App) diffLayoutControl(c *ui.Context) {
+func (a *App) diffLayoutControl() {
 	values := []settings.DiffLayout{settings.DiffUnified, settings.DiffSplit}
-	idx := a.choiceControl(c, "diffLayout", locales.SettingDiff(), choiceIndex(a.settings.DiffLayout, values),
-		locales.DiffUnified(), locales.DiffSideBySide())
-	if values[idx] != a.settings.DiffLayout {
+	a.choiceControl("diffLayout", locales.SettingDiff(), func() int {
+		return choiceIndex(a.settingsSig.Get().DiffLayout, values)
+	}, func(idx int) {
 		next := a.settings
 		next.DiffLayout = values[idx]
 		a.updateSettings(next)
-	}
+	}, locales.DiffUnified(), locales.DiffSideBySide())
 }

@@ -1,8 +1,11 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// The floating finders, quick open and go to symbol, share this shape.
+)
 
-// The floating finders, quick open and go to symbol, share this shape.
 const (
 	finderWidth      float32 = 600
 	finderListHeight float32 = 336
@@ -13,36 +16,54 @@ const (
 )
 
 // finderPanel builds the Spotlight-style Liquid Glass floating panel of a finder.
-func (a *App) finderPanel(c *ui.Context, open *bool, content func()) {
-	ui.DialogBase(c, open, func(backdrop ui.Element, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.16)).Justify(ui.Start).Padding(finderTopSpace, 0, 0, 0)
-		panel.Width(finderWidth).Clip()
-		a.glassOverlay(panel, radiusDialog)
+func (a *App) finderPanel(openSig *ui.Signal[bool], content func()) {
+	ui.DialogBase(openSig, func(backdrop ui.Element, panel ui.Element) {
+		backdrop.Style(
+			s.Background(s.RGBA(0, 0, 0, 0.16)),
+			s.Justify(s.Start),
+			s.Padding(finderTopSpace, 0, 0, 0),
+		)
+		panel.Style(
+			s.Width(finderWidth),
+			s.Overflow(s.Clip),
+			s.Dynamic(func() s.Attr { return a.glassOverlayAttr(radiusDialog) }),
+		)
 		content()
 	})
 }
 
 // finderMoveShortcuts moves a finder's choice with Up and Down.
-func finderMoveShortcuts(c *ui.Context, move func(int)) {
-	if c.Shortcut(0, ui.KeyDown) {
+func finderMoveShortcuts(move func(int)) {
+	ui.Shortcut(0, ui.KeyDown, func() {
 		move(1)
-	}
-	if c.Shortcut(0, ui.KeyUp) {
+	})
+	ui.Shortcut(0, ui.KeyUp, func() {
 		move(-1)
-	}
+	})
 }
 
 // finderRow builds one row of a finder, highlighted when it is chosen.
-func (a *App) finderRow(c *ui.Context, chosen int, index int) ui.Element {
-	colors := a.look.palette
-	row := ui.Row(c).FillWidth().Height(finderRowHeight).Gap(9).Padding(0, 10).Radius(radiusControl).AlignItems(ui.Center)
-	switch {
-	case index == chosen:
-		row.Background(colors.accent.Alpha(0.14))
-	case row.Hovered():
-		row.Background(colors.glassHover)
-	}
-	return row
+func (a *App) finderRow(chosenFn func() int, index int) ui.Element {
+	return ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(finderRowHeight),
+		s.Gap(9),
+		s.Padding(0, 10),
+		s.Radius(radiusControl),
+		s.Align(s.Center),
+		s.Background(func() s.Color {
+			if index == chosenFn() {
+				return a.currentPalette().accent.Alpha(0.14)
+			}
+			return s.Transparent
+		}),
+		hoverBg(func() s.Color {
+			if index == chosenFn() {
+				return a.currentPalette().accent.Alpha(0.14)
+			}
+			return a.currentPalette().glassHover
+		}),
+	)
 }
 
 // finderHeightFor fits a finder's list to its rows, up to its full height.
@@ -51,12 +72,11 @@ func finderHeightFor(rows int) float32 {
 }
 
 // finderNote says why a finder shows no rows, with a hint when it has one.
-func (a *App) finderNote(c *ui.Context, message string, detail string) {
-	colors := a.look.palette
-	ui.Column(c).FillWidth().Height(finderNoteHeight).Center().Gap(4).Padding(0, 24).Children(func() {
-		ui.Text(c, message).TextColor(colors.muted).MaxLines(2)
+func (a *App) finderNote(message string, detail string) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(finderNoteHeight), s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Padding(0, 24)).Children(func() {
+		ui.Text(message).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }), s.MaxLines(2))
 		if detail != "" {
-			ui.Text(c, detail).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(2)
+			ui.Text(detail).Style(s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }), s.MaxLines(2))
 		}
 	})
 }

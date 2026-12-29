@@ -108,11 +108,13 @@ func (a *App) attachEditorMenu(d *document) {
 	d.editor.ContextMenu = func(m *ui.Menu) {
 		icons := menuIcons()
 		m.Separator()
-		if m.Item(locales.MenuCopyLineRef()).Icon(icons.copyLink).Chosen() {
+		m.Item(locales.MenuCopyLineRef()).Icon(icons.copyLink).OnClick(func() {
 			a.copyLineReference()
-		}
-		if !d.external && m.Item(locales.MenuRevealInTree()).Icon(icons.locate).Chosen() {
-			a.revealInTree(d.path)
+		})
+		if !d.external {
+			m.Item(locales.MenuRevealInTree()).Icon(icons.locate).OnClick(func() {
+				a.revealInTree(d.path)
+			})
 		}
 	}
 }
@@ -123,7 +125,7 @@ func (a *App) diffMenu(m *ui.Menu) {
 		return
 	}
 	icons := menuIcons()
-	if m.Item(locales.MenuCopyLineRef()).Icon(icons.copyLink).Chosen() {
+	m.Item(locales.MenuCopyLineRef()).Icon(icons.copyLink).OnClick(func() {
 		a.copyLineReference()
-	}
+	})
 }

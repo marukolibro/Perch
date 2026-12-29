@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/marukolibro/Perch/internal/lsp"
@@ -45,6 +46,18 @@ type definitionState struct {
 	starting    string
 	back        []place
 	forward     []place
+	revSig      *ui.Signal[uint64]
+}
+
+func (s *definitionState) initSignals() {
+	if s.revSig == nil {
+		s.revSig = ui.NewSignal(uint64(0))
+	}
+}
+
+func (s *definitionState) bump() {
+	s.initSignals()
+	bumpSignal(s.revSig)
 }
 
 // attachDefinitions makes Cmd+click and F12 in a document go to definitions,
@@ -72,7 +85,9 @@ func (a *App) stopDefinitions() {
 	if pool := a.definition.pool; pool != nil {
 		go pool.Close()
 	}
-	a.definition = definitionState{}
+	rev := a.definition.revSig
+	a.definition = definitionState{revSig: rev}
+	a.definition.bump()
 }
 
 // languagePool returns the project's language servers, which go to definition,
@@ -137,6 +152,7 @@ func (a *App) goToDefinition(d *document, offset int) {
 	ctx, cancel := context.WithTimeout(context.Background(), definitionTimeout)
 	s.request++
 	s.pending, s.cancel = true, cancel
+	s.bump()
 	request := s.request
 	go func() {
 		defer cancel()
@@ -170,6 +186,7 @@ func wordBounds(line string, column int) (int, int) {
 func (a *App) definitionAnswered(origin place, server lsp.Server, word string, found []lsp.Location, err error) {
 	s := &a.definition
 	s.pending = false
+	s.bump()
 	a.closeIdleServersLater()
 	switch {
 	case errors.Is(err, context.Canceled):

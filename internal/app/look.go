@@ -1,6 +1,7 @@
 package app
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -19,41 +20,41 @@ const (
 
 // palette is the color scheme of a theme in one appearance.
 type palette struct {
-	background    ui.Color
-	elevated      ui.Color
-	sidebar       ui.Color
-	hover         ui.Color
-	glassHover    ui.Color
-	glassSelected ui.Color
-	border        ui.Color
-	chromeBorder  ui.Color
-	text          ui.Color
-	muted         ui.Color
-	accent        ui.Color
-	accentText    ui.Color
-	warning       ui.Color
-	danger        ui.Color
+	background    s.Color
+	elevated      s.Color
+	sidebar       s.Color
+	hover         s.Color
+	glassHover    s.Color
+	glassSelected s.Color
+	border        s.Color
+	chromeBorder  s.Color
+	text          s.Color
+	muted         s.Color
+	accent        s.Color
+	accentText    s.Color
+	warning       s.Color
+	danger        s.Color
 
-	keyword  ui.Color
-	typeName ui.Color
-	function ui.Color
-	str      ui.Color
-	number   ui.Color
-	comment  ui.Color
-	markup   ui.Color
+	keyword  s.Color
+	typeName s.Color
+	function s.Color
+	str      s.Color
+	number   s.Color
+	comment  s.Color
+	markup   s.Color
 
 	// fill is the face of primary buttons and checked controls, the accent
 	// when a theme leaves it out, under fillText. fillHover and fillPressed
 	// are that face under the pointer and pressed.
-	fill, fillHover, fillPressed, fillText ui.Color
+	fill, fillHover, fillPressed, fillText s.Color
 	// code is the plain text of code, the text color when left out.
-	code ui.Color
+	code s.Color
 	// gutter and gutterNow are the line numbers, and that of the caret's line.
-	gutter, gutterNow ui.Color
-	selection         ui.Color
+	gutter, gutterNow s.Color
+	selection         s.Color
 	// added, changed and removed mark changed lines, the editor's own colors
 	// when left out.
-	added, changed, removed ui.Color
+	added, changed, removed s.Color
 	// grain is how strongly a fine paper grain marks the window, 0 for none.
 	grain float32
 }
@@ -133,10 +134,10 @@ func newLook(base *ui.Theme, colors palette) *look {
 	shell := theme
 	shell.Border = colors.sidebar
 	shellGlass := theme
-	shellGlass.Border = ui.Transparent
+	shellGlass.Border = s.Transparent
 
 	code := newCodeTheme(&theme, colors)
-	reading := newMarkdownTheme(colors, code)
+	reading := newMarkdownTheme(colors)
 	made := &look{
 		palette: colors, theme: &theme,
 		tree: &tree, treeGlass: &treeGlass,
@@ -166,7 +167,7 @@ func newCodeTheme(theme *ui.Theme, colors palette) *editor.Theme {
 		code.Added, code.Modified, code.Deleted = colors.added, colors.changed, colors.removed
 	}
 	code.IndentGuide = colors.border
-	styles := map[editor.TokenKind]ui.Color{
+	styles := map[editor.TokenKind]s.Color{
 		editor.TokenKeyword:  colors.keyword,
 		editor.TokenType:     colors.typeName,
 		editor.TokenFunction: colors.function,
@@ -207,7 +208,31 @@ const (
 // newMarkdownTheme reads like a project's documentation: larger text, room
 // between blocks, ruled top headings, links in the accent, and code in the
 // editor's own colors.
-func newMarkdownTheme(colors palette, code *editor.Theme) *markdown.Theme {
+func newMarkdownTheme(colors palette) *markdown.Theme {
+	codeColors := markdown.DefaultCodeColors()
+	codeColors.Text = colors.code
+	codeStyles := map[editor.TokenKind]s.Color{
+		editor.TokenKeyword:  colors.keyword,
+		editor.TokenType:     colors.typeName,
+		editor.TokenFunction: colors.function,
+		editor.TokenProperty: colors.code,
+		editor.TokenVariable: colors.code,
+		editor.TokenConstant: colors.number,
+		editor.TokenNumber:   colors.number,
+		editor.TokenString:   colors.str,
+		editor.TokenEscape:   colors.keyword,
+		editor.TokenRegexp:   colors.str,
+		editor.TokenComment:  colors.comment,
+		editor.TokenTag:      colors.keyword,
+		editor.TokenMeta:     colors.markup,
+		editor.TokenHeading:  colors.keyword,
+		editor.TokenLink:     colors.function,
+		editor.TokenCode:     colors.str,
+	}
+	for kind, color := range codeStyles {
+		codeColors.Tokens[kind].Color = color
+	}
+	codeColors.Tokens[editor.TokenComment].Italic = true
 	theme := &markdown.Theme{
 		FontSize:            readingFontSize,
 		LineHeight:          readingLineHeight,
@@ -231,7 +256,7 @@ func newMarkdownTheme(colors palette, code *editor.Theme) *markdown.Theme {
 		CodeBlockBorder:     colors.border,
 		CodeBlockRadius:     radiusControl,
 		CodeBlockPadding:    readingCodePadding,
-		CodeColors:          code,
+		CodeColors:          codeColors,
 		TableBorder:         colors.border,
 		TableHeader:         colors.elevated,
 		TableStripe:         colors.elevated.Alpha(0.55),
@@ -275,13 +300,25 @@ func newHoverMarkdownTheme(reading *markdown.Theme) *markdown.Theme {
 // lookFor returns the look of the chosen theme in the window's appearance,
 // built the first time it shows.
 func (a *App) lookFor(base *ui.Theme) *look {
-	key := lookKey{theme: a.settings.Theme, dark: base.Dark}
+	key := lookKey{theme: a.settingsSig.Get().Theme, dark: base.Dark}
 	made, built := a.looks[key]
 	if !built {
 		made = newLook(base, paletteFor(key.theme, key.dark))
 		a.looks[key] = made
 	}
 	return made
+}
+
+// currentLook returns the look for the current window theme and settings,
+// tracking both signals when read inside a binding or effect.
+func (a *App) currentLook() *look {
+	return a.lookFor(ui.Current().Theme())
+}
+
+// currentPalette returns the palette for the current theme and appearance,
+// tracking both signals when read inside a binding or effect.
+func (a *App) currentPalette() palette {
+	return a.currentLook().palette
 }
 
 const iconAttributes = `xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`

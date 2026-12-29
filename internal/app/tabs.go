@@ -64,48 +64,39 @@ func (a *App) showPaneTab(pane *paneNode, index int) {
 	a.focusActiveEditor()
 }
 
-// tabShortcuts switches tabs within the focused pane using the configured keys.
-func (a *App) tabShortcuts(c *ui.Context) {
-	if cycleNextKeys.pressed(c, a.settings) {
-		a.nextTab()
-	}
-	if cyclePreviousKeys.pressed(c, a.settings) {
-		a.previousTab()
-	}
-	pane := a.focusedPane()
-	for place, key := range numberedTabKeys {
-		if !key.pressed(c, a.settings) {
-			continue
+// tabShortcuts registers tab switching shortcuts inside the window.
+func (a *App) tabShortcuts() {
+	ui.Dynamic(func() {
+		cfg := a.settingsSig.Get()
+		cycleNextKeys.register(cfg, a.nextTab)
+		cyclePreviousKeys.register(cfg, a.previousTab)
+		for place, key := range numberedTabKeys {
+			num := place + 1
+			key.register(cfg, func() {
+				pane := a.focusedPane()
+				if index, found := tabAtNumber(num, len(pane.tabs)); found {
+					a.showPaneTab(pane, index)
+				}
+			})
 		}
-		if index, found := tabAtNumber(place+1, len(pane.tabs)); found {
-			a.showPaneTab(pane, index)
-		}
-	}
+	})
 }
 
-// paneShortcuts runs terminal-style split, directional focus, zoom, equalize,
-// and close-pane shortcuts inside the window (also bound in the app menu).
-func (a *App) paneShortcuts(c *ui.Context) {
-	switch {
-	case splitRightKeys.pressed(c, a.settings):
-		a.splitRight()
-	case splitDownKeys.pressed(c, a.settings):
-		a.splitDown()
-	case focusPaneLeftKeys.pressed(c, a.settings):
-		a.focusPaneDirection(-1, 0)
-	case focusPaneRightKeys.pressed(c, a.settings):
-		a.focusPaneDirection(1, 0)
-	case focusPaneUpKeys.pressed(c, a.settings):
-		a.focusPaneDirection(0, -1)
-	case focusPaneDownKeys.pressed(c, a.settings):
-		a.focusPaneDirection(0, 1)
-	case zoomPaneKeys.pressed(c, a.settings):
-		a.toggleZoomPane()
-	case equalizePanesKeys.pressed(c, a.settings):
-		a.equalizePanes()
-	case closePaneKeys.pressed(c, a.settings):
-		a.closeFocusedPane()
-	}
+// paneShortcuts registers terminal-style split, directional focus, zoom,
+// equalize, and close-pane shortcuts inside the window (also bound in the app menu).
+func (a *App) paneShortcuts() {
+	ui.Dynamic(func() {
+		cfg := a.settingsSig.Get()
+		splitRightKeys.register(cfg, a.splitRight)
+		splitDownKeys.register(cfg, a.splitDown)
+		focusPaneLeftKeys.register(cfg, func() { a.focusPaneDirection(-1, 0) })
+		focusPaneRightKeys.register(cfg, func() { a.focusPaneDirection(1, 0) })
+		focusPaneUpKeys.register(cfg, func() { a.focusPaneDirection(0, -1) })
+		focusPaneDownKeys.register(cfg, func() { a.focusPaneDirection(0, 1) })
+		zoomPaneKeys.register(cfg, a.toggleZoomPane)
+		equalizePanesKeys.register(cfg, a.equalizePanes)
+		closePaneKeys.register(cfg, a.closeFocusedPane)
+	})
 }
 
 // closeOtherTabs closes every open tab except keep, asking for unsaved ones.
@@ -244,16 +235,16 @@ func (a *App) reopenClosedTab() {
 		}
 		if d.isMarkdown() || d.isSVG() {
 			if last.source {
-				d.markdownView = markdownSource
+				d.setMarkdownView(markdownSource)
 			} else {
-				d.markdownView = markdownPreview
+				d.setMarkdownView(markdownPreview)
 			}
 		}
 		if d.editor != nil {
 			pos := d.editor.Buffer.Pos(d.editor.Buffer.Offset(editor.Pos{Line: last.line, Col: last.col}))
 			d.editor.GoTo(pos)
 			if !d.showsPreview() && !d.showsSVGPreview() {
-				d.focus.Focus()
+				d.focusEditor()
 			}
 		}
 		return

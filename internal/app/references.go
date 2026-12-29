@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/lsp"
@@ -50,10 +51,68 @@ type referencesState struct {
 	more    bool
 	chosen  int
 	notice  outlineNotice
-	list    ui.ListState
+	listEl  *ui.ListElement[indexedReference, int]
 	cancel  context.CancelFunc
 	request uint64
 	origin  place
+
+	openSig   *ui.Signal[bool]
+	chosenSig *ui.Signal[int]
+	revSig    *ui.Signal[uint64]
+}
+
+type indexedReference struct {
+	index int
+	ref   reference
+}
+
+func (s *referencesState) initSignals() {
+	if s.openSig == nil {
+		s.openSig = ui.NewSignal(s.open)
+	}
+	if s.chosenSig == nil {
+		s.chosenSig = ui.NewSignal(s.chosen)
+	}
+	if s.revSig == nil {
+		s.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *referencesState) bump() {
+	s.initSignals()
+	s.revSig.Set(s.revSig.Peek() + 1)
+}
+
+func (s *referencesState) setOpen(open bool) {
+	s.initSignals()
+	s.open = open
+	s.openSig.Set(open)
+	s.bump()
+}
+
+func (s *referencesState) setChosen(index int) {
+	s.initSignals()
+	s.chosen = index
+	s.chosenSig.Set(index)
+}
+
+func (s *referencesState) reset() {
+	s.request++
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.initSignals()
+	s.loading = false
+	s.word = ""
+	s.results = nil
+	s.files = 0
+	s.more = false
+	s.notice = outlineNotice{}
+	s.listEl = nil
+	s.origin = place{}
+	s.setChosen(0)
+	s.setOpen(false)
 }
 
 // referencesAtCaret lists the uses of the symbol at the caret.
@@ -72,8 +131,8 @@ func (a *App) openReferences(notice outlineNotice) {
 	a.closeOutline()
 	a.closeProjectSymbols()
 	a.closeReferences()
-	a.references.open = true
 	a.references.notice = notice
+	a.references.setOpen(true)
 }
 
 // findReferences asks the file's language server where the symbol at offset
@@ -103,6 +162,7 @@ func (a *App) findReferences(d *document, offset int) {
 	s := &a.references
 	s.loading, s.word = true, word
 	s.origin = place{path: d.path, external: d.external, position: at}
+	s.bump()
 	document := lsp.Document{Path: file, Language: language, Version: buffer.Version(), Text: buffer.String()}
 	position := lsp.Position{Line: at.Line, Character: lsp.UTF16Column(line, at.Col)}
 	unsaved := a.unsavedTexts()
@@ -150,15 +210,22 @@ func (a *App) referencesAnswered(server lsp.Server, results []reference, found i
 			detail = locales.ServerInstall(server.Install)
 		}
 		s.notice = outlineNotice{message: locales.ServerMissing(server.Name), detail: detail}
+		s.bump()
 	case errors.Is(err, lsp.ErrUnsupported):
 		s.notice = outlineNotice{message: locales.ReferencesServerUnsupported(server.Name)}
+		s.bump()
 	case err != nil:
 		slog.Warn("find references", "server", server.Name, "root", a.root, "error", err)
 		s.notice = outlineNotice{message: locales.ReferencesFailed(), detail: err.Error()}
+		s.bump()
 	default:
-		s.results, s.more, s.chosen = results, found > len(results), 0
+		s.results, s.more = results, found > len(results)
 		s.files = countReferenceFiles(results)
-		s.list.ScrollTo(0, ui.Start)
+		s.setChosen(0)
+		if s.listEl != nil {
+			s.listEl.ScrollTo(0, style.Start)
+		}
+		s.bump()
 	}
 }
 
@@ -261,11 +328,7 @@ func countReferenceFiles(results []reference) int {
 
 // closeReferences closes the list and ends its request.
 func (a *App) closeReferences() {
-	request := a.references.request + 1
-	if a.references.cancel != nil {
-		a.references.cancel()
-	}
-	a.references = referencesState{request: request}
+	a.references.reset()
 }
 
 func (a *App) moveReferenceChoice(step int) {
@@ -274,8 +337,11 @@ func (a *App) moveReferenceChoice(step int) {
 	if count == 0 {
 		return
 	}
-	s.chosen = (s.chosen + step + count) % count
-	s.list.ScrollIntoView(s.chosen)
+	next := (s.chosen + step + count) % count
+	s.setChosen(next)
+	if s.listEl != nil {
+		s.listEl.ScrollTo(next, style.Center)
+	}
 }
 
 // acceptReference goes to the chosen use, which Go Back returns from.
@@ -290,37 +356,56 @@ func (a *App) acceptReference() {
 	a.showDefinition(origin, target)
 }
 
-func (a *App) referencesView(c *ui.Context) {
-	if !a.references.open {
-		return
-	}
-	a.finderPanel(c, &a.references.open, func() { a.referencesContent(c) })
-	if !a.references.open {
-		a.closeReferences()
-	}
+func (a *App) referencesView() {
+	ui.Watch(a.references.openSig.Get, func(open bool, prev bool) {
+		if !open && prev && a.references.open {
+			a.closeReferences()
+		}
+	})
+	a.finderPanel(a.references.openSig, func() { a.referencesContent() })
 }
 
-func (a *App) referencesContent(c *ui.Context) {
-	colors := a.look.palette
+func (a *App) referencesContent() {
 	s := &a.references
-	finderMoveShortcuts(c, a.moveReferenceChoice)
-	if c.Shortcut(0, ui.KeyEnter) {
+	finderMoveShortcuts(a.moveReferenceChoice)
+	ui.Shortcut(0, ui.KeyEnter, func() {
 		a.acceptReference()
-		return
-	}
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Padding(13, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.ReferencesTitle()).FontSize(15).Shrink(0)
-			if s.word != "" {
-				ui.Text(c, s.word).Font("monospace").FontSize(14).TextColor(colors.accent).MaxLines(1).Shrink(1)
-			}
-			ui.Spacer(c)
-			if summary := a.referencesSummary(); summary != "" {
-				ui.Text(c, summary).FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0)
-			}
+	})
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(13, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(locales.ReferencesTitle()).Style(style.FontSize(15), style.NoShrink(true))
+			ui.Show(func() bool {
+				s.revSig.Get()
+				return s.word != ""
+			}, func() {
+				ui.Text(func() string {
+					s.revSig.Get()
+					return s.word
+				}).Style(
+					style.Font("monospace"),
+					style.FontSize(14),
+					style.TextColor(func() style.Color { return a.currentPalette().accent }),
+					style.MaxLines(1),
+					style.Shrink(1),
+				)
+			})
+			ui.Spacer()
+			ui.Show(func() bool {
+				s.revSig.Get()
+				return a.referencesSummary() != ""
+			}, func() {
+				ui.Text(func() string {
+					s.revSig.Get()
+					return a.referencesSummary()
+				}).Style(
+					style.FontSize(smallFontSize-1),
+					style.TextColor(func() style.Color { return a.currentPalette().muted }),
+					style.NoShrink(true),
+				)
+			})
 		})
-		ui.Box(c).FillWidth().Height(1).Background(colors.border)
-		a.referenceResults(c)
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(func() style.Color { return a.currentPalette().border }))
+		a.referenceResults()
 	})
 }
 
@@ -352,45 +437,67 @@ func (a *App) referencesMessage() outlineNotice {
 	}
 }
 
-func (a *App) referenceResults(c *ui.Context) {
+func (a *App) referenceResults() {
 	s := &a.references
-	if message := a.referencesMessage(); message.message != "" {
-		a.finderNote(c, message.message, message.detail)
-		return
-	}
-	clicked := noRow
-	ui.List(c, &s.list, len(s.results), func(row int) {
-		if a.referenceRow(c, row) {
-			clicked = row
+	ui.DynamicOn(func() outlineNotice {
+		s.revSig.Get()
+		return a.referencesMessage()
+	}, func(message outlineNotice) {
+		if message.message != "" {
+			a.finderNote(message.message, message.detail)
+			return
 		}
-	}).FillWidth().Height(finderHeightFor(len(s.results))).Padding(finderListInset)
-	if clicked != noRow {
-		s.chosen = clicked
-		a.acceptReference()
-	}
+		list := ui.List(func() []indexedReference {
+			s.revSig.Get()
+			out := make([]indexedReference, len(s.results))
+			for i, r := range s.results {
+				out[i] = indexedReference{index: i, ref: r}
+			}
+			return out
+		}, func(it indexedReference) int {
+			return it.index
+		}, func(it indexedReference, _ ui.ListRow) {
+			a.referenceRow(it.index, it.ref)
+		}).Style(
+			style.Width(style.Fill),
+			style.Height(func() style.Length {
+				s.revSig.Get()
+				return style.Px(finderHeightFor(len(s.results)))
+			}),
+			style.Padding(finderListInset),
+		)
+		s.listEl = list
+	})
 }
 
-// referenceRow builds one use, its file and line number then its line, and
-// reports a click on it.
-func (a *App) referenceRow(c *ui.Context, index int) bool {
-	colors := a.look.palette
-	result := a.references.results[index]
-	row := a.finderRow(c, a.references.chosen, index)
-	clicked := row.Clicked()
-	row.Children(func() {
-		a.fileIconView(c, result.shown, iconFontSize)
-		ui.Text(c, path.Base(result.shown)+":"+strconv.Itoa(result.location.Range.Start.Line+1)).
-			FontSize(smallFontSize).MaxLines(1).Shrink(0)
+// referenceRow builds one use, its file and line number then its line.
+func (a *App) referenceRow(index int, result reference) {
+	row := a.finderRow(a.references.chosenSig.Get, index)
+	row.OnClick(func() {
+		a.references.setChosen(index)
+		a.acceptReference()
+	}).Children(func() {
+		a.fileIconView(result.shown, iconFontSize)
+		ui.Text(path.Base(result.shown)+":"+strconv.Itoa(result.location.Range.Start.Line+1)).
+			Style(style.FontSize(smallFontSize), style.MaxLines(1), style.NoShrink(true))
 		marks := []textMark{}
 		if result.mark.end > result.mark.start {
 			marks = append(marks, result.mark)
 		}
-		ui.RichText(c, markedSpans(result.line, marks, colors.muted, colors.text)...).
-			Font("monospace").FontSize(smallFontSize - 1).MaxLines(1).Shrink(1).MinWidth(0)
-		ui.Spacer(c)
+		joined := joinMarks(marks)
+		ui.Spans(func() []ui.Span {
+			colors := a.currentPalette()
+			return markedSpans(result.line, joined, colors.muted, colors.text)
+		}).Style(style.Font("monospace"), style.FontSize(smallFontSize-1), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
+		ui.Spacer()
 		if folder := path.Dir(result.shown); folder != "." {
-			ui.Text(c, folder).FontSize(smallFontSize - 2).TextColor(colors.muted).MaxLines(1).Shrink(2).MinWidth(0)
+			ui.Text(folder).Style(
+				style.FontSize(smallFontSize-2),
+				style.TextColor(func() style.Color { return a.currentPalette().muted }),
+				style.MaxLines(1),
+				style.Shrink(2),
+				style.MinWidth(0),
+			)
 		}
 	})
-	return clicked
 }

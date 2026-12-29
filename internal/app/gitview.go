@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -40,7 +41,6 @@ type historyPanel struct {
 	loading    bool
 	complete   bool
 	failure    string
-	list       ui.ListState
 
 	// selected names the commit the main area shows, which commit is, and
 	// preferred is the file to show of it first.
@@ -52,9 +52,47 @@ type historyPanel struct {
 	diff       *editor.DiffState
 	unreadable bool
 	landing    changeLanding
-	files      ui.ListState
 	// messageHeight is the height of the commit message above its files.
 	messageHeight float32
+
+	revSig           *ui.Signal[uint64]
+	selectedSig      *ui.Signal[string]
+	fileSig          *ui.Signal[string]
+	messageHeightSig *ui.Signal[float32]
+}
+
+func (h *historyPanel) initSignals() {
+	if h.revSig == nil {
+		h.revSig = ui.NewSignal[uint64](0)
+	}
+	if h.selectedSig == nil {
+		h.selectedSig = ui.NewSignal(h.selected)
+	}
+	if h.fileSig == nil {
+		h.fileSig = ui.NewSignal(h.file)
+	}
+	if h.messageHeightSig == nil {
+		h.messageHeightSig = ui.NewSignal(initialMessageHeight)
+	}
+}
+
+func (h *historyPanel) bump() {
+	h.initSignals()
+	h.revSig.Set(h.revSig.Peek() + 1)
+}
+
+func (h *historyPanel) setSelected(hash string) {
+	h.initSignals()
+	h.selected = hash
+	h.selectedSig.Set(hash)
+	h.bump()
+}
+
+func (h *historyPanel) setFile(relPath string) {
+	h.initSignals()
+	h.file = relPath
+	h.fileSig.Set(relPath)
+	h.bump()
 }
 
 // branchCandidates are the branches compared with first, when the work tree
@@ -63,106 +101,186 @@ var branchCandidates = []string{"main", "master", "origin/main", "origin/master"
 
 // headView shows the branch card on the glass sidebar: current branch,
 // upstream ahead/behind, uncommitted count, and linked worktrees popover.
-func (a *App) headView(c *ui.Context) {
-	head := a.review.head
-	colors := a.look.palette
-	ui.Box(c).FillWidth().Shrink(0).Padding(2, 10, 8, 10).Children(func() {
-		card := ui.Row(c).FillWidth().Gap(6).Padding(7, 10).Radius(radiusControl).AlignItems(ui.Center)
-		a.styleGlassWell(card, false)
-		card.Children(func() {
-			chromeIconView(c, symGit, 13, a.activeAccent(c))
-			name := head.Branch
-			if name == "" {
-				name = locales.DetachedAt(head.Commit)
-			}
-			ui.Text(c, name).FontSize(smallFontSize).FontWeight(600).MaxLines(1).Shrink(1)
-			if head.Upstream != "" {
-				ui.Text(c, fmt.Sprintf("↑%d ↓%d", head.Ahead, head.Behind)).FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0).
-					Tooltip(head.Upstream)
-			}
-			ui.Spacer(c)
-			if head.Uncommitted > 0 {
-				ui.Text(c, locales.UncommittedCount(head.Uncommitted)).FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0)
-			}
-			if len(a.review.worktrees) > 1 {
-				a.worktreesButtonView(c)
-			}
+func (a *App) headView() {
+	r := &a.review
+	ui.Box().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(2, 10, 8, 10)).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Gap(6),
+			s.Padding(7, 10),
+			s.Radius(radiusControl),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return a.glassWellAttr(false) }),
+		).Children(func() {
+			chromeIconBound(symGit, 13, func() s.Color { return a.activeAccent() })
+			ui.Text(func() string {
+				r.revSig.Get()
+				if r.head.Branch != "" {
+					return r.head.Branch
+				}
+				return locales.DetachedAt(r.head.Commit)
+			}).Style(s.FontSize(smallFontSize), s.FontWeight(600), s.MaxLines(1), s.Shrink(1))
+			ui.Show(func() bool {
+				r.revSig.Get()
+				return r.head.Upstream != ""
+			}, func() {
+				ui.Text(func() string {
+					r.revSig.Get()
+					return fmt.Sprintf("↑%d ↓%d", r.head.Ahead, r.head.Behind)
+				}).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.NoShrink(true),
+				).Tooltip(func() string {
+					r.revSig.Get()
+					return r.head.Upstream
+				})
+			})
+			ui.Spacer()
+			ui.Show(func() bool {
+				r.revSig.Get()
+				return r.head.Uncommitted > 0
+			}, func() {
+				ui.Text(func() string {
+					r.revSig.Get()
+					return locales.UncommittedCount(r.head.Uncommitted)
+				}).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.NoShrink(true),
+				)
+			})
+			ui.Show(func() bool {
+				r.revSig.Get()
+				return len(r.worktrees) > 1
+			}, func() {
+				a.worktreesButtonView()
+			})
 		})
 	})
 }
 
 const worktreeListWidth float32 = 280
 
-func (a *App) worktreesButtonView(c *ui.Context) {
-	colors := a.look.palette
+func (a *App) worktreesButtonView() {
 	r := &a.review
-	button := ui.ButtonBase(c).Height(22).Padding(0, 6).Gap(4).Radius(radiusSmall).AlignItems(ui.Center).
-		Label(locales.WorktreesLabel()).Tooltip(locales.WorktreesLabel()).Shrink(0)
-	tint := colors.muted
-	switch {
-	case r.worktreesOpen:
-		button.Background(colors.accent.Alpha(0.16))
-		tint = a.activeAccent(c)
-	case button.Hovered():
-		button.Background(colors.glassSelected)
-		tint = colors.text
-	}
-	if button.Clicked() {
-		r.worktreesOpen = !r.worktreesOpen
-	}
+	ui.Watch(r.worktreesOpenSig.Get, func(open bool, _ bool) {
+		r.worktreesOpen = open
+	})
+	button := ui.ButtonBase().
+		Label(locales.WorktreesLabel()).Tooltip(locales.WorktreesLabel()).
+		Style(
+			s.Height(22),
+			s.Padding(0, 6),
+			s.Gap(4),
+			s.Radius(radiusSmall),
+			s.Align(s.Center),
+			s.NoShrink(true),
+			s.Background(func() s.Color {
+				if r.worktreesOpenSig.Get() {
+					return a.currentPalette().accent.Alpha(0.16)
+				}
+				return s.Transparent
+			}),
+			hoverBg(func() s.Color {
+				if r.worktreesOpenSig.Get() {
+					return a.currentPalette().accent.Alpha(0.16)
+				}
+				return a.currentPalette().glassSelected
+			}),
+		).
+		OnClick(func() {
+			r.setWorktreesOpen(!r.worktreesOpenSig.Peek())
+		})
 	button.Children(func() {
-		chromeIconView(c, symWorktrees, 12, tint)
-		ui.Text(c, fmt.Sprint(len(r.worktrees))).FontSize(smallFontSize - 1).TextColor(tint)
-	})
-	ui.Popover(c, button, &r.worktreesOpen, func() {
-		a.worktreesListView(c)
-	})
-}
-
-func (a *App) worktreesListView(c *ui.Context) {
-	colors := a.look.palette
-	r := &a.review
-	ui.Column(c).Width(worktreeListWidth).Gap(2).Children(func() {
-		ui.Text(c, locales.WorktreesLabel()).FontSize(smallFontSize-1).FontWeight(600).
-			TextColor(colors.muted).Padding(2, 8, 4, 8)
-		for _, wt := range r.worktrees {
-			a.worktreeRowView(c, wt)
+		tintFn := func() s.Color {
+			if r.worktreesOpenSig.Get() {
+				return a.activeAccent()
+			}
+			return a.currentPalette().muted
 		}
+		chromeIconBound(symWorktrees, 12, tintFn)
+		ui.Text(func() string {
+			r.revSig.Get()
+			return fmt.Sprint(len(r.worktrees))
+		}).Style(s.FontSize(smallFontSize-1), s.TextColor(tintFn))
+	})
+	ui.Popover(button, r.worktreesOpenSig, func(_ ui.Element) {
+		a.worktreesListView()
 	})
 }
 
-func (a *App) worktreeRowView(c *ui.Context, wt review.Worktree) {
-	colors := a.look.palette
+func (a *App) worktreesListView() {
+	r := &a.review
+	ui.Column().Style(s.Width(worktreeListWidth), s.Gap(2)).Children(func() {
+		ui.Text(locales.WorktreesLabel()).Style(
+			s.FontSize(smallFontSize-1),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.Padding(2, 8, 4, 8),
+		)
+		ui.For(func() []review.Worktree {
+			r.revSig.Get()
+			return r.worktrees
+		}, func(wt review.Worktree) string {
+			return wt.Path
+		}, func(wt review.Worktree) {
+			a.worktreeRowView(wt)
+		})
+	})
+}
+
+func (a *App) worktreeRowView(wt review.Worktree) {
 	title := wt.Branch
 	if title == "" {
 		title = locales.DetachedAt(wt.Head)
 	}
-	row := ui.ButtonBase(c.Key(wt.Path)).FillWidth().Padding(6, 8).Radius(radiusControl).
-		Justify(ui.Start).AlignItems(ui.Center).Label(title)
-	switch {
-	case wt.Current:
-		row.Background(colors.accent.Alpha(0.1))
-	case row.Hovered():
-		row.Background(colors.hover)
-	}
-	if row.Clicked() {
-		a.review.worktreesOpen = false
-		if !wt.Current {
-			a.openWorktree(wt.Path)
-		}
-	}
-	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(smallFontSize).FontWeight(600).MaxLines(1).Shrink(1)
+	ui.ButtonBase().Key(wt.Path).Label(title).
+		Style(
+			s.Width(s.Fill),
+			s.Padding(6, 8),
+			s.Radius(radiusControl),
+			s.Justify(s.Start),
+			s.Align(s.Center),
+			s.Background(func() s.Color {
 				if wt.Current {
-					ui.Spacer(c)
-					ui.Text(c, locales.CurrentWorktree()).FontSize(refChipFontSize).TextColor(colors.accent).Shrink(0)
+					return a.currentPalette().accent.Alpha(0.1)
 				}
+				return s.Transparent
+			}),
+			hoverBg(func() s.Color {
+				if wt.Current {
+					return a.currentPalette().accent.Alpha(0.1)
+				}
+				return a.currentPalette().hover
+			}),
+		).
+		OnClick(func() {
+			a.review.setWorktreesOpen(false)
+			if !wt.Current {
+				a.openWorktree(wt.Path)
+			}
+		}).
+		Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(smallFontSize), s.FontWeight(600), s.MaxLines(1), s.Shrink(1))
+					if wt.Current {
+						ui.Spacer()
+						ui.Text(locales.CurrentWorktree()).Style(
+							s.FontSize(refChipFontSize),
+							s.TextColor(func() s.Color { return a.currentPalette().accent }),
+							s.NoShrink(true),
+						)
+					}
+				})
+				ui.Text(shortenProjectPath(wt.Path)).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+				)
 			})
-			ui.Text(c, shortenProjectPath(wt.Path)).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1)
 		})
-	})
 }
 
 func (a *App) openWorktree(path string) {
@@ -174,43 +292,88 @@ func (a *App) openWorktree(path string) {
 }
 
 // compareView chooses what the work tree is compared with.
-func (a *App) compareView(c *ui.Context) {
+func (a *App) compareView() {
 	r := &a.review
-	compare, branch := r.compare, r.branch
-	ui.Column(c).FillWidth().Shrink(0).Gap(6).Padding(0, compareRowPadding, 8, compareRowPadding).Children(func() {
-		a.compareSwitchView(c, &r.compare)
-		if r.compare == compareBranch && len(r.branches) > 0 {
-			ui.Select(c, &r.branch, otherBranches(r.branches, r.head.Branch)).FillWidth()
+	ui.Watch(r.compareSig.Get, func(next int, prev int) {
+		if next != prev && next != r.compare {
+			r.compare = next
+			a.chooseCompare()
 		}
 	})
-	if r.compare != compare || r.branch != branch {
-		a.chooseCompare()
-	}
+	ui.Watch(r.branchSig.Get, func(next string, prev string) {
+		if next != prev && next != r.branch {
+			r.branch = next
+			a.chooseCompare()
+		}
+	})
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(6), s.Padding(0, compareRowPadding, 8, compareRowPadding)).Children(func() {
+		a.compareSwitchView(r.compareSig)
+		ui.Show(func() bool {
+			r.revSig.Get()
+			return r.compareSig.Get() == compareBranch && len(r.branches) > 0
+		}, func() {
+			ui.Select(r.branchSig, func() []string {
+				r.revSig.Get()
+				return otherBranches(r.branches, r.head.Branch)
+			}).Style(s.Width(s.Fill))
+		})
+	})
 }
 
 // compareSwitchView is a glass-adapted switch whose choices share the
 // sidebar's width evenly, however narrow it is.
-func (a *App) compareSwitchView(c *ui.Context, selected *int) {
-	colors := a.look.palette
+func (a *App) compareSwitchView(selected *ui.Signal[int]) {
 	labels := []string{locales.CompareReview(), locales.CompareUncommitted(), locales.CompareBranch()}
-	parts := ui.SegmentedBase(c.Key("compare"), selected, len(labels))
-	parts.Track.FillWidth().Height(chromeControlHeight).Padding(3).Gap(2).Radius(radiusPill).Background(a.sidebarPillFill(false)).Children(func() {
+	parts := ui.SegmentedBase(selected)
+	parts.Group.Key("compare").Style(
+		s.Width(s.Fill),
+		s.Height(chromeControlHeight),
+		s.Padding(3),
+		s.Gap(2),
+		s.Radius(radiusPill),
+		s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+	).Children(func() {
 		for index, label := range labels {
-			segment := parts.Segment(index).Grow(1).Shrink(1).MinWidth(0).FillHeight().Padding(0, 4).Center().
-				Radius(radiusPill - 3).Label(label)
-			color := a.vibrancyInk(false)
-			weight := 400
-			switch {
-			case index == *selected:
-				a.styleActivePill(segment)
-				color = colors.text
-				weight = 500
-			case segment.Hovered():
-				segment.Background(colors.glassHover)
-				color = colors.text
-			}
+			idx := index
+			segment := parts.Segment().Style(
+				s.Grow(1),
+				s.Shrink(1),
+				s.MinWidth(0),
+				s.Height(s.Fill),
+				s.Padding(0, 4),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Radius(radiusPill-3),
+				s.Dynamic(func() s.Attr {
+					if idx == selected.Get() {
+						return a.activePillAttr()
+					}
+					return s.Of()
+				}),
+				hoverBg(func() s.Color {
+					if idx == selected.Get() {
+						return s.Transparent
+					}
+					return a.currentPalette().glassHover
+				}),
+			).Label(label)
 			segment.Children(func() {
-				ui.Text(c, label).FontSize(smallFontSize).FontWeight(weight).TextColor(color).SingleLine()
+				ui.Text(label).Style(
+					s.FontSize(smallFontSize),
+					s.FontWeight(func() s.Weight {
+						if idx == selected.Get() {
+							return 500
+						}
+						return 400
+					}),
+					s.TextColor(func() s.Color {
+						if idx == selected.Get() {
+							return a.currentPalette().text
+						}
+						return a.vibrancyInk(false)
+					}),
+					s.SingleLine(true),
+				)
 			})
 		}
 	})
@@ -221,11 +384,12 @@ func (a *App) chooseCompare() {
 	r := &a.review
 	a.closeChange()
 	if r.compare == compareBranch && r.branch == "" {
-		r.branch = defaultBranch(r.branches, r.head.Branch)
+		r.setBranch(defaultBranch(r.branches, r.head.Branch))
 	}
 	r.listing = review.Listing{}
 	r.loaded = false
 	r.failure = ""
+	r.bump()
 	a.refreshChanges()
 }
 
@@ -259,6 +423,7 @@ func (a *App) followHead() {
 	h.commits, h.complete, h.failure = nil, false, ""
 	h.loading = false
 	h.generation++
+	h.bump()
 	a.loadMoreHistory()
 }
 
@@ -269,6 +434,7 @@ func (a *App) loadMoreHistory() {
 		return
 	}
 	h.loading = true
+	h.bump()
 	ctx, root, skip, generation := a.review.ctx, a.root, len(h.commits), h.generation
 	go func() {
 		commits, err := review.Log(ctx, root, skip, historyPage)
@@ -286,78 +452,145 @@ func (a *App) historyLoaded(commits []review.Commit, err error) {
 	if err != nil {
 		slog.Warn("read history", "root", a.root, "skip", len(h.commits), "error", err)
 		h.failure = locales.HistoryFailed()
+		h.bump()
 		return
 	}
 	h.commits = append(h.commits, commits...)
 	h.complete = len(commits) < historyPage
+	h.bump()
 }
 
-func (a *App) historyView(c *ui.Context) {
+func (a *App) historyView() {
 	h := &a.history
-	colors := a.look.palette
-	ui.Row(c).FillWidth().Shrink(0).Padding(10, 14, 4, 14).BorderWidth(1, 0, 0, 0).BorderColor(colors.chromeBorder).Children(func() {
-		ui.Text(c, locales.History()).FontSize(smallFontSize - 1).FontWeight(600).TextColor(colors.muted)
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Padding(10, 14, 4, 14),
+		s.BorderColor(func() s.Color { return a.currentPalette().chromeBorder }),
+		s.BorderWidth(1, 0, 0, 0),
+	).Children(func() {
+		ui.Text(locales.History()).Style(
+			s.FontSize(smallFontSize-1),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+		)
 	})
-	switch {
-	case h.failure != "":
-		a.panelMessageView(c, h.failure)
-		return
-	case len(h.commits) == 0 && h.loading:
-		a.panelMessageView(c, locales.ReadingHistory())
-		return
-	case len(h.commits) == 0:
-		a.panelMessageView(c, locales.NoCommits())
-		return
-	}
-	now := time.Now()
-	ui.List(c, &h.list, len(h.commits), func(row int) {
-		a.commitRowView(c, h.commits[row], now)
-	}).Grow(1).FillWidth().Padding(2, 6)
-	if h.list.AtEnd() {
-		a.loadMoreHistory()
-	}
+	ui.DynamicOn(func() int {
+		h.revSig.Get()
+		switch {
+		case h.failure != "":
+			return 1
+		case len(h.commits) == 0 && h.loading:
+			return 2
+		case len(h.commits) == 0:
+			return 3
+		default:
+			return 0
+		}
+	}, func(state int) {
+		switch state {
+		case 1:
+			a.panelMessageView(h.failure)
+		case 2:
+			a.panelMessageView(locales.ReadingHistory())
+		case 3:
+			a.panelMessageView(locales.NoCommits())
+		default:
+			now := time.Now()
+			ui.List(func() []review.Commit {
+				h.revSig.Get()
+				return h.commits
+			}, func(commit review.Commit) string {
+				return commit.Hash
+			}, func(commit review.Commit, _ ui.ListRow) {
+				a.commitRowView(commit, now)
+			}).EndReached(func(_ int) {
+				a.loadMoreHistory()
+			}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6))
+		}
+	})
 }
 
-func (a *App) commitRowView(c *ui.Context, commit review.Commit, now time.Time) {
-	colors := a.look.palette
-	row := ui.Row(c).FillWidth().Height(commitRowHeight).Gap(9).Padding(0, 8).Radius(radiusControl).AlignItems(ui.Center).
-		Label(commit.Subject).Clip().Tooltip(commit.Author)
-	switch {
-	case commit.Hash == a.history.selected:
-		row.Background(colors.glassSelected)
-	case row.Hovered():
-		row.Background(colors.glassHover)
-	}
-	if row.Clicked() {
+func (a *App) commitRowView(commit review.Commit, now time.Time) {
+	selectedFn := func() bool { return commit.Hash == a.history.selectedSig.Get() }
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(commitRowHeight),
+		s.Gap(9),
+		s.Padding(0, 8),
+		s.Radius(radiusControl),
+		s.Align(s.Center),
+		s.Overflow(s.Clip),
+		s.Background(func() s.Color {
+			if selectedFn() {
+				return a.currentPalette().glassSelected
+			}
+			return s.Transparent
+		}),
+		hoverBg(func() s.Color {
+			if selectedFn() {
+				return a.currentPalette().glassSelected
+			}
+			return a.currentPalette().glassHover
+		}),
+	).Label(commit.Subject).Tooltip(commit.Author).OnClick(func() {
 		a.selectCommit(commit, "")
-	}
-	row.Children(func() {
-		dot := colors.border
-		if slices.Contains(commit.Refs, "HEAD") {
-			dot = colors.accent
-		}
-		ui.Box(c).Size(historyDotSize, historyDotSize).Radius(historyDotSize / 2).Background(dot).Shrink(0)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, commit.Subject).MaxLines(1)
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, commit.Short).Font("monospace").FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0)
-				ui.Text(c, relativeTime(commit.When, now)).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(0)
-				a.refChipsView(c, commit.Refs)
+	}).Children(func() {
+		ui.Box().Style(
+			s.Width(historyDotSize),
+			s.Height(historyDotSize),
+			s.Radius(historyDotSize/2),
+			s.Background(func() s.Color {
+				colors := a.currentPalette()
+				if slices.Contains(commit.Refs, "HEAD") {
+					return colors.accent
+				}
+				return colors.border
+			}),
+			s.NoShrink(true),
+		)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(commit.Subject).Style(s.MaxLines(1))
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(commit.Short).Style(
+					s.Font("monospace"),
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.NoShrink(true),
+				)
+				ui.Text(relativeTime(commit.When, now)).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+					s.NoShrink(true),
+				)
+				a.refChipsView(commit.Refs)
 			})
 		})
 	})
 }
 
 // refChipsView shows the branches and tags at a commit, HEAD among them.
-func (a *App) refChipsView(c *ui.Context, refs []string) {
-	colors := a.look.palette
+func (a *App) refChipsView(refs []string) {
 	for _, ref := range refs {
-		color := colors.muted
-		if ref == "HEAD" {
-			color = colors.accent
+		chipRef := ref
+		colorFn := func() s.Color {
+			colors := a.currentPalette()
+			if chipRef == "HEAD" {
+				return colors.accent
+			}
+			return colors.muted
 		}
-		ui.Text(c, ref).FontSize(refChipFontSize).TextColor(color).Padding(0, 5).Radius(radiusSmall).
-			Border(1, color.Alpha(0.4)).MaxLines(1).Shrink(0)
+		ui.Text(chipRef).Style(
+			s.FontSize(refChipFontSize),
+			s.TextColor(colorFn),
+			s.Padding(0, 5),
+			s.Radius(radiusSmall),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color { return colorFn().Alpha(0.4) }),
+			s.MaxLines(1),
+			s.NoShrink(true),
+		)
 	}
 }
 
@@ -385,7 +618,8 @@ func (a *App) selectCommit(commit review.Commit, preferred string) {
 	a.closeCommit()
 	h := &a.history
 	hash := commit.Hash
-	h.selected, h.commit, h.preferred = hash, commit, preferred
+	h.commit, h.preferred = commit, preferred
+	h.setSelected(hash)
 	ctx, root := a.review.ctx, a.root
 	go func() {
 		detail, err := review.ReadCommit(ctx, root, hash)
@@ -402,10 +636,11 @@ func (a *App) commitLoaded(detail review.CommitDetail, err error) {
 	if err != nil {
 		slog.Warn("read commit", "root", a.root, "commit", h.selected, "error", err)
 		h.failure = locales.HistoryFailed()
-		h.selected = ""
+		h.setSelected("")
 		return
 	}
 	h.detail = &detail
+	h.bump()
 	if slices.ContainsFunc(detail.Changes, func(change review.Change) bool { return change.Path == h.preferred }) {
 		a.selectCommitFile(h.preferred)
 		return
@@ -425,7 +660,8 @@ func (a *App) selectCommitFile(relPath string) {
 	if index < 0 {
 		return
 	}
-	h.file, h.diff, h.unreadable, h.landing = relPath, nil, false, landNowhere
+	h.diff, h.unreadable, h.landing = nil, false, landNowhere
+	h.setFile(relPath)
 	ctx, root, detail, change := a.review.ctx, a.root, *h.detail, h.detail.Changes[index]
 	go func() {
 		sides, err := review.CommitSides(ctx, root, detail, change)
@@ -442,21 +678,25 @@ func (a *App) commitSidesLoaded(relPath string, sides review.Sides, err error) {
 	if err != nil {
 		slog.Warn("read commit change", "commit", h.selected, "path", relPath, "error", err)
 		h.unreadable = true
+		h.bump()
 		return
 	}
 	h.unreadable = sides.Unreadable
 	if !sides.Unreadable {
 		h.diff = a.newChangeDiff(relPath, sides)
 	}
+	h.bump()
 }
 
 // closeCommit puts the shown commit away and lets go of its texts.
 func (a *App) closeCommit() {
 	h := &a.history
-	h.selected, h.commit, h.preferred = "", review.Commit{}, ""
-	h.detail, h.file, h.diff = nil, "", nil
+	h.commit, h.preferred = review.Commit{}, ""
+	h.detail, h.diff = nil, nil
 	h.unreadable = false
 	h.landing = landNowhere
+	h.setFile("")
+	h.setSelected("")
 }
 
 func (a *App) showsCommit() bool {
@@ -465,31 +705,45 @@ func (a *App) showsCommit() bool {
 
 // commitView shows a commit: its message, the files it changed, and the change
 // of the chosen one.
-func (a *App) commitView(c *ui.Context) {
+func (a *App) commitView() {
 	h := &a.history
-	commit := h.commit
-	h.landing = landDiff(h.diff, h.unreadable, h.landing)
-	c.Key(h.selected)
-	a.commitHeaderView(c, commit)
-	if h.detail == nil {
-		a.changeNoteView(c, locales.ReadingChange())
-		return
-	}
-	body := commitBody(h.detail.Message)
-	if body == "" {
-		a.commitChangesView(c)
-		return
-	}
-	if h.messageHeight == 0 {
-		h.messageHeight = initialMessageHeight
-	}
-	ui.SplitVertical(c, &h.messageHeight, func() {
-		ui.Scroll(c).Fill().Padding(0, 16, 10, 16).Children(func() {
-			ui.Text(c, body).FontSize(smallFontSize).TextColor(a.look.palette.muted).FillWidth().Selectable()
+	ui.Watch(h.messageHeightSig.Get, func(height float32, _ float32) {
+		h.messageHeight = height
+	})
+	ui.DynamicOn(h.selectedSig.Get, func(selected string) {
+		if selected == "" {
+			return
+		}
+		h.landing = landDiff(h.diff, h.unreadable, h.landing)
+		ui.Column().Key(selected).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.commitHeaderView(h.commit)
+			ui.DynamicOn(func() bool {
+				h.revSig.Get()
+				return h.detail != nil
+			}, func(loaded bool) {
+				if !loaded {
+					a.changeNoteView(locales.ReadingChange())
+					return
+				}
+				body := commitBody(h.detail.Message)
+				if body == "" {
+					a.commitChangesView()
+					return
+				}
+				ui.SplitVertical(h.messageHeightSig, func() {
+					ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 16, 10, 16)).Children(func() {
+						ui.Text(body).Style(
+							s.FontSize(smallFontSize),
+							s.TextColor(func() s.Color { return a.currentPalette().muted }),
+							s.Width(s.Fill),
+						).Selectable()
+					})
+				}, func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.commitChangesView() })
+				}).Style(s.Grow(1), s.Width(s.Fill))
+			})
 		})
-	}, func() {
-		ui.Column(c).Fill().Children(func() { a.commitChangesView(c) })
-	}).Grow(1).FillWidth()
+	})
 }
 
 // commitBody is a commit message without its subject line.
@@ -500,54 +754,100 @@ func commitBody(message string) string {
 
 // commitChangesView lists the files a commit changed beside the change of the
 // chosen one.
-func (a *App) commitChangesView(c *ui.Context) {
+func (a *App) commitChangesView() {
 	h := &a.history
-	colors := a.look.palette
-	ui.Row(c).Grow(1).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(colors.border).Children(func() {
-		ui.Column(c).Width(commitFilesWidth).FillHeight().Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(colors.border).Children(func() {
-			changes := h.detail.Changes
-			ui.List(c, &h.files, len(changes), func(row int) {
-				change := changes[row]
-				if a.fileChangeRowView(c, change, change.Path == h.file, false).row {
-					a.selectCommitFile(change.Path)
+	ui.Row().Style(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		s.BorderWidth(1, 0, 0, 0),
+	).Children(func() {
+		ui.Column().Style(
+			s.Width(commitFilesWidth),
+			s.Height(s.Fill),
+			s.NoShrink(true),
+			s.BorderColor(func() s.Color { return a.currentPalette().border }),
+			s.BorderWidth(0, 1, 0, 0),
+		).Children(func() {
+			ui.List(func() []review.Change {
+				h.revSig.Get()
+				if h.detail == nil {
+					return nil
 				}
-			}).Grow(1).FillWidth().Padding(6, 6)
+				return h.detail.Changes
+			}, func(change review.Change) string {
+				return change.Path
+			}, func(change review.Change, _ ui.ListRow) {
+				a.fileChangeRowView(change, func() bool {
+					return change.Path == h.fileSig.Get()
+				}, false, func() {
+					a.selectCommitFile(change.Path)
+				}, nil)
+			}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, 6))
 		})
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
-			c.Key(h.file)
-			switch {
-			case len(h.detail.Changes) == 0:
-				a.changeNoteView(c, locales.CommitChangesNothingHere())
-			case h.unreadable:
-				a.changeNoteView(c, locales.CannotShowAsText())
-			case h.diff == nil:
-				a.changeNoteView(c, locales.ReadingChange())
-			default:
-				h.diff.Theme = a.look.code
-				a.applyDiffSettings(h.diff)
-				editor.DiffView(c, h.diff).Grow(1).FillWidth().ContextMenu(a.diffMenu)
-			}
+		ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
+			ui.DynamicOn(func() diffViewKey {
+				h.revSig.Get()
+				h.fileSig.Get()
+				if h.detail == nil || len(h.detail.Changes) == 0 {
+					return diffViewKey{kind: diffViewEmpty}
+				}
+				if h.unreadable {
+					return diffViewKey{kind: diffViewUnreadable}
+				}
+				if h.diff == nil {
+					return diffViewKey{kind: diffViewLoading}
+				}
+				return diffViewKey{kind: diffViewReady, diff: h.diff, layout: a.settingsSig.Get().DiffLayout}
+			}, func(key diffViewKey) {
+				switch key.kind {
+				case diffViewEmpty:
+					a.changeNoteView(locales.CommitChangesNothingHere())
+				case diffViewUnreadable:
+					a.changeNoteView(locales.CannotShowAsText())
+				case diffViewLoading:
+					a.changeNoteView(locales.ReadingChange())
+				default:
+					diff := key.diff
+					ui.Effect(func() {
+						diff.Theme = a.currentLook().code
+						a.settingsSig.Get()
+						a.applyDiffSettings(diff)
+						diff.Refresh()
+					})
+					editor.DiffView(diff).Style(s.Grow(1), s.Width(s.Fill)).ContextMenu(a.diffMenu)
+				}
+			})
 		})
 	})
 }
 
 // commitHeaderView shows a commit's subject, who made it and when.
-func (a *App) commitHeaderView(c *ui.Context, commit review.Commit) {
-	colors := a.look.palette
-	ui.Column(c).FillWidth().Shrink(0).Gap(6).Padding(12, 16, 10, 16).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, commit.Subject).FontWeight(600).MaxLines(2).Grow(1).Shrink(1)
-			if a.history.diff != nil && !a.history.unreadable {
-				a.diffLayoutButtonView(c)
-			}
-			if a.glassActionButton(c, locales.CloseCommit()).Clicked() {
+func (a *App) commitHeaderView(commit review.Commit) {
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(6), s.Padding(12, 16, 10, 16)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(commit.Subject).Style(s.FontWeight(600), s.MaxLines(2), s.Grow(1), s.Shrink(1))
+			ui.Show(func() bool {
+				a.history.revSig.Get()
+				return a.history.diff != nil && !a.history.unreadable
+			}, func() {
+				a.diffLayoutButtonView()
+			})
+			a.glassActionButton(locales.CloseCommit(), func() {
 				a.closeCommit()
-			}
+			})
 		})
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, commit.Short).Font("monospace").FontSize(smallFontSize - 1).TextColor(colors.muted)
-			a.refChipsView(c, commit.Refs)
-			ui.Text(c, commit.Author+" · "+commit.When.Format("2006-01-02 15:04")).FontSize(smallFontSize - 1).TextColor(colors.muted)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(commit.Short).Style(
+				s.Font("monospace"),
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
+			a.refChipsView(commit.Refs)
+			ui.Text(commit.Author+" · "+commit.When.Format("2006-01-02 15:04")).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
 		})
 	})
 }
@@ -574,5 +874,22 @@ func (a *App) moveThroughCommit(step int) {
 // stopHistory forgets the history, whose reading ends with the review's
 // context.
 func (a *App) stopHistory() {
-	a.history = historyPanel{}
+	h := &a.history
+	h.initSignals()
+	h.commits = nil
+	h.head = ""
+	h.generation++
+	h.loading = false
+	h.complete = false
+	h.failure = ""
+	h.commit = review.Commit{}
+	h.preferred = ""
+	h.detail = nil
+	h.diff = nil
+	h.unreadable = false
+	h.landing = landNowhere
+	h.messageHeight = initialMessageHeight
+	h.messageHeightSig.Set(initialMessageHeight)
+	h.setFile("")
+	h.setSelected("")
 }

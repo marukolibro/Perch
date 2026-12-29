@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/lsp"
@@ -17,26 +18,43 @@ const breadcrumbDelay time.Duration = 300 * time.Millisecond
 
 // breadcrumbState keeps the active document's last symbols until they refresh.
 type breadcrumbState struct {
-	document *document
-	path     string
-	version  uint64
-	disabled []string
-	due      time.Time
-	waiting  bool
-	starts   uint64
-	request  uint64
-	cancel   context.CancelFunc
-	symbols  []outlineSymbol
-	caret    int
-	chain    []int
+	document    *document
+	path        string
+	version     uint64
+	disabled    []string
+	cancelTimer func()
+	waiting     bool
+	starts      uint64
+	request     uint64
+	cancel      context.CancelFunc
+	symbols     []outlineSymbol
+	caret       int
+	chain       []int
+	revSig      *ui.Signal[uint64]
+}
+
+func (b *breadcrumbState) initSignals() {
+	if b.revSig == nil {
+		b.revSig = ui.NewSignal(uint64(0))
+	}
+	b.caret = -1
 }
 
 // clearBreadcrumb drops the cache and invalidates replies.
 func (a *App) clearBreadcrumb() {
-	if a.breadcrumb.cancel != nil {
-		a.breadcrumb.cancel()
+	b := &a.breadcrumb
+	if b.cancelTimer != nil {
+		b.cancelTimer()
 	}
-	a.breadcrumb = breadcrumbState{request: a.breadcrumb.request + 1, caret: -1}
+	if b.cancel != nil {
+		b.cancel()
+	}
+	rev := b.revSig
+	if rev == nil {
+		rev = ui.NewSignal(uint64(0))
+	}
+	a.breadcrumb = breadcrumbState{request: b.request + 1, caret: -1, revSig: rev}
+	bumpSignal(rev)
 }
 
 // breadcrumbMatches checks the document, path, and enabled languages.
@@ -48,7 +66,7 @@ func (a *App) breadcrumbMatches(d *document) bool {
 
 // syncBreadcrumb waits for edits to settle, and asks again once a server has
 // started.
-func (a *App) syncBreadcrumb(c *ui.Context, d *document) {
+func (a *App) syncBreadcrumb(d *document) {
 	b := &a.breadcrumb
 	if d == nil || d.editor == nil {
 		if b.document != nil {
@@ -56,31 +74,47 @@ func (a *App) syncBreadcrumb(c *ui.Context, d *document) {
 		}
 		return
 	}
-	now := c.Now()
 	version := d.editor.Buffer.Version()
 	same := a.breadcrumbMatches(d)
 	if !same {
 		a.clearBreadcrumb()
-		b.document, b.path, b.disabled = d, d.path, a.settings.DisabledLanguages
+		b.document, b.path, b.disabled = d, d.path, slices.Clone(a.settings.DisabledLanguages)
 	}
 	if !same || b.version != version {
 		if b.cancel != nil {
 			b.cancel()
 			b.cancel = nil
 		}
-		// Edits can move the caret past the old ranges. Keep the visible path
-		// until the next caret move without an edit or until the symbols refresh.
+		if b.cancelTimer != nil {
+			b.cancelTimer()
+			b.cancelTimer = nil
+		}
 		if b.caret >= 0 {
 			b.caret = d.editor.Cursor()
 		}
 		b.version, b.waiting = version, false
-		b.due = now.Add(breadcrumbDelay)
-	}
-	if d.showsSVGPreview() || (b.due.IsZero() && !b.waiting) {
+		if !d.showsSVGPreview() {
+			reqDoc := d
+			reqVer := version
+			reqID := b.request
+			b.cancelTimer = ui.Current().After(breadcrumbDelay, func() {
+				b.cancelTimer = nil
+				if reqID != b.request || a.activeDocument() != reqDoc || !a.breadcrumbMatches(reqDoc) ||
+					reqDoc.editor == nil || reqDoc.editor.Buffer.Version() != reqVer {
+					return
+				}
+				pool := a.definition.pool
+				var starts uint64
+				if pool != nil {
+					starts = pool.StartCount()
+				}
+				b.starts, b.waiting = starts, false
+				a.refreshBreadcrumb(reqDoc, pool)
+			})
+		}
 		return
 	}
-	if delay := b.due.Sub(now); !b.due.IsZero() && delay > 0 {
-		c.After(delay)
+	if d.showsSVGPreview() || !b.waiting {
 		return
 	}
 	pool := a.definition.pool
@@ -88,11 +122,7 @@ func (a *App) syncBreadcrumb(c *ui.Context, d *document) {
 	if pool != nil {
 		starts = pool.StartCount()
 	}
-	// A document waiting for its server asks again only once a server has
-	// started, as go to definition does, checked in frames that draw anyway:
-	// a timer would keep the window drawing, which holds the renderer's memory.
-	if !b.due.IsZero() || starts != b.starts {
-		b.due = time.Time{}
+	if starts != b.starts {
 		b.starts, b.waiting = starts, false
 		a.refreshBreadcrumb(d, pool)
 	}
@@ -104,6 +134,7 @@ func (a *App) refreshBreadcrumb(d *document, pool *lsp.Pool) {
 	if d.isMarkdown() {
 		b.symbols = markdownOutlineSymbols(d)
 		b.caret = -1
+		bumpSignal(b.revSig)
 		return
 	}
 	registry, err := a.readLanguageRegistry()
@@ -153,6 +184,7 @@ func (a *App) refreshBreadcrumb(d *document, pool *lsp.Pool) {
 				return compareSymbolPositions(b.extent.End, a.extent.End)
 			})
 			b.caret = -1
+			bumpSignal(b.revSig)
 		})
 	}()
 }
@@ -160,7 +192,7 @@ func (a *App) refreshBreadcrumb(d *document, pool *lsp.Pool) {
 // symbolChain finds the ranges containing the caret, from outermost to innermost.
 // It compares a valid caret to the ranges without indexing the buffer with them.
 func (b *breadcrumbState) symbolChain() []int {
-	if len(b.symbols) == 0 {
+	if len(b.symbols) == 0 || b.document == nil || b.document.editor == nil {
 		return nil
 	}
 	ed := b.document.editor
@@ -184,34 +216,68 @@ func (b *breadcrumbState) symbolChain() []int {
 	return b.chain
 }
 
+type breadcrumbCrumb struct {
+	index int
+	name  string
+	kind  outlineKind
+	start lsp.Position
+}
+
 // symbolCrumbsView uses only the space left by the file path. Navigation clamps
 // each selection start to the current buffer, even while the symbols are stale.
-func (a *App) symbolCrumbsView(c *ui.Context, d *document) {
-	if d.showsSVGPreview() {
-		return
-	}
-	chain := a.breadcrumb.symbolChain()
-	if len(chain) == 0 {
-		return
-	}
-	colors := a.look.palette
-	ui.Row(c).Grow(1).Basis(0).MinWidth(0).ClipX().AlignItems(ui.Center).Children(func() {
-		for _, index := range chain {
-			symbol := &a.breadcrumb.symbols[index]
-			button := ui.ButtonBase(c.Key(index)).Shrink(1).MinWidth(0).ClipX().Justify(ui.Start).Gap(4).
-				Radius(radiusSmall).Role(ui.RoleButton).Label(symbol.name).Tooltip(symbol.name)
-			if button.Hovered() || button.Focused() {
-				button.Background(colors.hover)
-			}
-			button.Children(func() {
-				ui.Text(c, "›").MarginStart(5).Shrink(0).FontSize(smallFontSize).TextColor(colors.muted)
-				ui.Box(c).Size(5, 5).Shrink(0).Radius(3).Background(outlineKindColor(symbol.kind, colors))
-				ui.Text(c, symbol.name).FontSize(smallFontSize).TextColor(colors.muted).MinWidth(0).MaxLines(1)
-			})
-			if button.Clicked() {
-				position := editorPos(d, symbol.span.Start)
-				d.reveal(position, position)
-			}
+func (a *App) symbolCrumbsView(d *document) {
+	chainMemo := ui.NewMemoFunc(func() []breadcrumbCrumb {
+		a.breadcrumb.revSig.Get()
+		if d.editor != nil {
+			d.editor.Cursor()
+			d.editor.Version()
 		}
+		if d.showsSVGPreview() || a.breadcrumb.document != d {
+			return nil
+		}
+		chain := a.breadcrumb.symbolChain()
+		if len(chain) == 0 {
+			return nil
+		}
+		crumbs := make([]breadcrumbCrumb, 0, len(chain))
+		for _, index := range chain {
+			if index < 0 || index >= len(a.breadcrumb.symbols) {
+				continue
+			}
+			symbol := a.breadcrumb.symbols[index]
+			crumbs = append(crumbs, breadcrumbCrumb{
+				index: index,
+				name:  symbol.name,
+				kind:  symbol.kind,
+				start: symbol.span.Start,
+			})
+		}
+		return crumbs
+	}, func(x, y []breadcrumbCrumb) bool {
+		return slices.Equal(x, y)
+	})
+	ui.Show(func() bool { return len(chainMemo.Get()) > 0 }, func() {
+		ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Overflow(s.ClipX), s.Align(s.Center)).Children(func() {
+			ui.For(chainMemo, func(crumb breadcrumbCrumb) breadcrumbCrumb { return crumb }, func(crumb breadcrumbCrumb) {
+				button := ui.ButtonBase().Style(
+					s.Shrink(1),
+					s.MinWidth(0),
+					s.Overflow(s.ClipX),
+					s.Justify(s.Start),
+					s.Gap(4),
+					s.Radius(radiusSmall),
+					hoverBg(func() s.Color { return a.currentPalette().hover }),
+					focusedBg(func() s.Color { return a.currentPalette().hover }),
+				).Role(ui.RoleButton).Label(crumb.name).Tooltip(crumb.name).OnClick(func() {
+					position := editorPos(d, crumb.start)
+					d.reveal(position, position)
+				})
+				button.Children(func() {
+					ui.Text("›").Style(s.MarginStart(5), s.NoShrink(true), s.FontSize(smallFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+					ui.Box().Style(s.Width(5), s.Height(5), s.NoShrink(true), s.Radius(3), s.Background(func() s.Color { return outlineKindColor(crumb.kind, a.currentPalette()) }))
+					ui.Text(crumb.name).Style(s.FontSize(smallFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }), s.MinWidth(0), s.MaxLines(1))
+				})
+			})
+		})
 	})
 }

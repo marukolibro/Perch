@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -57,11 +58,92 @@ type findInFiles struct {
 	finished      bool
 	failure       string
 	chosen        int
-	list          ui.ListState
-	input         ui.Handle
-	includeInput  ui.Handle
-	excludeInput  ui.Handle
+	inputEl       ui.Element
+	includeEl     ui.Element
+	excludeEl     ui.Element
+	listEl        *ui.ListElement[indexedResultRow, int]
 	cancel        context.CancelFunc
+
+	querySig       *ui.Signal[string]
+	caseSig        *ui.Signal[bool]
+	regexpSig      *ui.Signal[bool]
+	includeSig     *ui.Signal[string]
+	excludeSig     *ui.Signal[string]
+	showFiltersSig *ui.Signal[bool]
+	chosenSig      *ui.Signal[int]
+	revSig         *ui.Signal[uint64]
+}
+
+func (f *findInFiles) initSignals() {
+	if f.querySig == nil {
+		f.querySig = ui.NewSignal(f.query)
+	}
+	if f.caseSig == nil {
+		f.caseSig = ui.NewSignal(f.caseSensitive)
+	}
+	if f.regexpSig == nil {
+		f.regexpSig = ui.NewSignal(f.regexp)
+	}
+	if f.includeSig == nil {
+		f.includeSig = ui.NewSignal(f.include)
+	}
+	if f.excludeSig == nil {
+		f.excludeSig = ui.NewSignal(f.exclude)
+	}
+	if f.showFiltersSig == nil {
+		f.showFiltersSig = ui.NewSignal(f.showFilters)
+	}
+	if f.chosenSig == nil {
+		f.chosenSig = ui.NewSignal(f.chosen)
+	}
+	if f.revSig == nil {
+		f.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (f *findInFiles) bump() {
+	f.initSignals()
+	f.revSig.Set(f.revSig.Peek() + 1)
+}
+
+func (f *findInFiles) syncSignals() {
+	f.initSignals()
+	f.querySig.Set(f.query)
+	f.caseSig.Set(f.caseSensitive)
+	f.regexpSig.Set(f.regexp)
+	f.includeSig.Set(f.include)
+	f.excludeSig.Set(f.exclude)
+	f.showFiltersSig.Set(f.showFilters)
+	f.chosenSig.Set(f.chosen)
+}
+
+func (f *findInFiles) setChosen(index int) {
+	f.initSignals()
+	f.chosen = index
+	f.chosenSig.Set(index)
+}
+
+func (f *findInFiles) reset() {
+	if f.cancel != nil {
+		f.cancel()
+		f.cancel = nil
+	}
+	f.initSignals()
+	f.query = ""
+	f.caseSensitive = false
+	f.regexp = false
+	f.include = ""
+	f.exclude = ""
+	f.showFilters = false
+	f.recent = nil
+	f.rows = nil
+	f.summary = search.Summary{}
+	f.running = false
+	f.finished = false
+	f.failure = ""
+	f.chosen = noRow
+	f.syncSignals()
+	f.bump()
 }
 
 // showFindInFiles turns the sidebar to the search, starting from the text
@@ -71,7 +153,9 @@ func (a *App) showFindInFiles() {
 		return
 	}
 	a.switchSidebarTab(sidebarSearch)
-	a.find.input.SelectAll()
+	if a.find.inputEl.Valid() {
+		a.find.inputEl.Focus()
+	}
 	d := a.activeDocument()
 	if d == nil || d.editor == nil {
 		return
@@ -90,6 +174,7 @@ func (a *App) stopSearch() {
 		a.find.cancel = nil
 	}
 	a.find.running = false
+	a.find.bump()
 }
 
 // startSearch replaces the results with a search for the current query.
@@ -99,24 +184,29 @@ func (a *App) startSearch() {
 	a.find.summary = search.Summary{}
 	a.find.finished = false
 	a.find.failure = ""
-	a.find.chosen = noRow
+	a.find.setChosen(noRow)
+	a.find.syncSignals()
 	if strings.TrimSpace(a.find.query) == "" {
+		a.find.bump()
 		return
 	}
 	query := search.Query{Text: a.find.query, CaseSensitive: a.find.caseSensitive, Regexp: a.find.regexp}
 	pattern, err := query.Compile()
 	if err != nil {
 		a.find.failure = locales.InvalidRegexp()
+		a.find.bump()
 		return
 	}
 	filter, err := search.PathFilter{Include: a.find.include, Exclude: a.find.exclude}.Compile()
 	if err != nil {
 		a.find.failure = locales.InvalidPathFilter()
+		a.find.bump()
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.find.cancel = cancel
 	a.find.running = true
+	a.find.bump()
 	go a.runSearch(ctx, a.root, pattern, filter)
 }
 
@@ -165,6 +255,7 @@ func (a *App) rememberSearch(query search.Query, filter search.PathFilter) {
 		Include:       strings.TrimSpace(filter.Include),
 		Exclude:       strings.TrimSpace(filter.Exclude),
 	})
+	a.find.bump()
 }
 
 func rowsOf(hits search.FileHits) []resultRow {
@@ -186,8 +277,9 @@ func (a *App) addSearchRows(ctx context.Context, rows []resultRow) {
 		}
 		a.find.rows = append(a.find.rows, rows...)
 		if a.find.chosen == noRow {
-			a.find.chosen = nextMatchRow(a.find.rows, noRow, 1)
+			a.find.setChosen(nextMatchRow(a.find.rows, noRow, 1))
 		}
+		a.find.bump()
 	})
 }
 
@@ -203,6 +295,7 @@ func (a *App) finishSearch(ctx context.Context, summary search.Summary, err erro
 			slog.Warn("search files", "root", a.root, "error", err)
 			a.find.failure = locales.SearchFailed()
 		}
+		a.find.bump()
 	})
 }
 
@@ -218,9 +311,10 @@ func nextMatchRow(rows []resultRow, from int, step int) int {
 }
 
 func (a *App) moveSearchChoice(step int) {
-	a.find.chosen = nextMatchRow(a.find.rows, a.find.chosen, step)
-	if a.find.chosen != noRow {
-		a.find.list.ScrollIntoView(a.find.chosen)
+	next := nextMatchRow(a.find.rows, a.find.chosen, step)
+	a.find.setChosen(next)
+	if next != noRow && a.find.listEl != nil {
+		a.find.listEl.ScrollTo(next, s.Center)
 	}
 }
 
@@ -239,184 +333,285 @@ func (a *App) openSearchRow(index int) {
 		a.chooseTab(a.active)
 		return
 	}
-	a.find.chosen = index
+	a.find.setChosen(index)
 	start := editor.Pos{Line: row.hit.Line, Col: row.hit.Column}
 	end := editor.Pos{Line: row.hit.Line, Col: row.hit.EndColumn}
 	a.openAt(row.path, start, end)
 }
 
-func (a *App) findInFilesView(c *ui.Context) {
-	colors := a.look.palette
-	ui.Column(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Shrink(0).Gap(6).Padding(4, 10, 8, 10).Children(func() {
-			a.searchFieldView(c)
-			if a.find.showFilters {
-				a.searchFilterFieldsView(c)
-			}
-			if status := searchStatus(&a.find); status != "" {
-				ui.Text(c, status).FontSize(smallFontSize-1).TextColor(colors.muted).MaxLines(1).Padding(0, 2)
-			}
+func (a *App) findInFilesView() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(6), s.Padding(4, 10, 8, 10)).Children(func() {
+			a.searchFieldView()
+			ui.Show(a.find.showFiltersSig, func() {
+				a.searchFilterFieldsView()
+			})
+			ui.Show(func() bool {
+				a.find.revSig.Get()
+				return searchStatus(&a.find) != ""
+			}, func() {
+				ui.Text(func() string {
+					a.find.revSig.Get()
+					return searchStatus(&a.find)
+				}).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+					s.Padding(0, 2),
+				)
+			})
 		})
-		if strings.TrimSpace(a.find.query) == "" {
-			a.searchEmptyView(c)
-			return
+		emptyQuery := func() bool {
+			return strings.TrimSpace(a.find.querySig.Get()) == ""
 		}
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(colors.chromeBorder)
-		a.searchResultsView(c)
+		ui.Show(emptyQuery, func() {
+			a.searchEmptyView()
+		})
+		ui.Show(func() bool { return !emptyQuery() }, func() {
+			ui.Box().Style(
+				s.Width(s.Fill),
+				s.Height(1),
+				s.NoShrink(true),
+				s.Background(func() s.Color { return a.currentPalette().chromeBorder }),
+			)
+			a.searchResultsView()
+		})
 	})
 }
 
 // searchEmptyView gives the search scope and a way to repeat a past query.
-func (a *App) searchEmptyView(c *ui.Context) {
-	colors := a.look.palette
-	ui.Column(c).FillWidth().Gap(12).Padding(6, 12, 8, 12).Children(func() {
-		ui.Text(c, locales.SearchEmptyHint()).FontSize(smallFontSize).TextColor(colors.muted)
-		if len(a.find.recent) == 0 {
-			return
-		}
-		ui.Column(c).FillWidth().Gap(4).Children(func() {
-			ui.Text(c, locales.RecentSearches()).FontSize(smallFontSize).TextColor(colors.muted)
-			ui.Row(c).FillWidth().Wrap().Gap(4).AlignItems(ui.Start).Children(func() {
-				for i, recent := range a.find.recent {
-					if a.recentSearchChip(c.Key(i), recent.Query) {
-						a.find.query = recent.Query
-						a.find.caseSensitive = recent.CaseSensitive
-						a.find.regexp = recent.Regexp
-						a.find.include = recent.Include
-						a.find.exclude = recent.Exclude
-						if recent.Include != "" || recent.Exclude != "" {
-							a.find.showFilters = true
-						}
-						a.find.input.Focus()
-						a.startSearch()
-					}
-				}
+func (a *App) searchEmptyView() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.Padding(6, 12, 8, 12)).Children(func() {
+		ui.Text(locales.SearchEmptyHint()).Style(
+			s.FontSize(smallFontSize),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+		)
+		ui.Show(func() bool {
+			a.find.revSig.Get()
+			return len(a.find.recent) > 0
+		}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				ui.Text(locales.RecentSearches()).Style(
+					s.FontSize(smallFontSize),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				)
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(4), s.Align(s.Start)).Children(func() {
+					ui.For(func() []session.RecentSearch {
+						a.find.revSig.Get()
+						return a.find.recent
+					}, func(recent session.RecentSearch) string {
+						return recent.Query
+					}, func(recent session.RecentSearch) {
+						a.recentSearchChip(recent)
+					})
+				})
 			})
 		})
 	})
 }
 
-// recentSearchChip builds one recent query and reports a click on it.
-func (a *App) recentSearchChip(c *ui.Context, query string) bool {
-	colors := a.look.palette
-	chip := ui.ButtonBase(c).Role(ui.RoleButton).Label(query).Tooltip(query).
-		MinWidth(0).Shrink(1).Padding(4, 9).Radius(radiusPill).Background(colors.glassHover)
-	if chip.Hovered() {
-		chip.Background(colors.glassSelected)
-	}
-	if chip.FocusVisible() {
-		chip.Border(1, colors.accent)
-	}
-	chip.Children(func() {
-		ui.Text(c, query).FontSize(smallFontSize).MaxLines(1).MinWidth(0)
-	})
-	return chip.Clicked()
+// recentSearchChip builds one recent query chip.
+func (a *App) recentSearchChip(recent session.RecentSearch) {
+	ui.ButtonBase().Role(ui.RoleButton).Label(recent.Query).Tooltip(recent.Query).
+		Style(
+			s.MinWidth(0),
+			s.Shrink(1),
+			s.Padding(4, 9),
+			s.Radius(radiusPill),
+			s.Background(func() s.Color { return a.currentPalette().glassHover }),
+			hoverBg(func() s.Color { return a.currentPalette().glassSelected }),
+			focusVisibleBorder(func() s.Color { return a.currentPalette().accent }),
+		).
+		OnClick(func() {
+			a.find.query = recent.Query
+			a.find.caseSensitive = recent.CaseSensitive
+			a.find.regexp = recent.Regexp
+			a.find.include = recent.Include
+			a.find.exclude = recent.Exclude
+			if recent.Include != "" || recent.Exclude != "" {
+				a.find.showFilters = true
+			}
+			a.find.syncSignals()
+			if a.find.inputEl.Valid() {
+				a.find.inputEl.Focus()
+			}
+			a.startSearch()
+		}).
+		Children(func() {
+			ui.Text(recent.Query).Style(s.FontSize(smallFontSize), s.MaxLines(1), s.MinWidth(0))
+		})
 }
 
 // searchFieldView is the translucent glass search box on the sidebar, with its options inside at the end.
-func (a *App) searchFieldView(c *ui.Context) {
-	colors := a.look.palette
-	box := ui.Row(c).FillWidth().Height(searchFieldHeight).Shrink(0).Gap(6).PaddingStart(9).PaddingEnd(5).
-		AlignItems(ui.Center).Radius(radiusControl)
-	a.styleGlassWell(box, false)
-	if box.FocusWithin() {
-		box.Border(1, colors.accent)
-	}
-	box.Children(func() {
-		chromeIconView(c, symSearch, 13, a.vibrancyInk(false))
-		field := ui.TextInputBase(c, &a.find.query).Bind(&a.find.input).Grow(1).Shrink(1).MinWidth(0).
-			Placeholder(locales.SearchInFiles()).Label(locales.SearchInFiles()).
+func (a *App) searchFieldView() {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(searchFieldHeight),
+		s.NoShrink(true),
+		s.Gap(6),
+		s.PaddingStart(9),
+		s.PaddingEnd(5),
+		s.Align(s.Center),
+		s.Radius(radiusControl),
+		s.Dynamic(func() s.Attr { return a.glassWellAttr(false) }),
+		focusWithinBorder(func() s.Color { return a.currentPalette().accent }),
+	).Children(func() {
+		chromeIconBound(symSearch, 13, func() s.Color { return a.vibrancyInk(false) })
+		field := ui.TextInputBase(a.find.querySig).
+			Placeholder(locales.SearchInFiles()).
+			OnChange(func() {
+				a.find.query = a.find.querySig.Peek()
+				a.startSearch()
+			}).
+			OnSubmit(func() {
+				a.openSearchRow(a.find.chosen)
+			})
+		field.Ref(&a.find.inputEl)
+		field.Label(locales.SearchInFiles()).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).
 			OnShortcut(0, ui.KeyDown, func() { a.moveSearchChoice(1) }).
 			OnShortcut(0, ui.KeyUp, func() { a.moveSearchChoice(-1) })
-		if field.Changed() {
-			a.startSearch()
-		}
-		if field.Submitted() {
-			a.openSearchRow(a.find.chosen)
-		}
-		if a.find.query != "" {
-			a.searchClearButton(c)
-		}
-		a.searchOption(c, &a.find.caseSensitive, "Aa", locales.MatchCase())
-		a.searchOption(c, &a.find.regexp, ".*", locales.RegularExpression())
-		a.searchFilterToggle(c)
+		ui.Show(func() bool { return a.find.querySig.Get() != "" }, func() {
+			a.searchClearButton()
+		})
+		a.searchOption(a.find.caseSig, &a.find.caseSensitive, "Aa", locales.MatchCase())
+		a.searchOption(a.find.regexpSig, &a.find.regexp, ".*", locales.RegularExpression())
+		a.searchFilterToggle()
 	})
 }
 
-func (a *App) searchFilterToggle(c *ui.Context) {
-	colors := a.look.palette
-	active := a.find.showFilters || !search.PathFilter{Include: a.find.include, Exclude: a.find.exclude}.Empty()
-	button := ui.Box(c).Size(searchOptionSize, searchOptionSize).Center().Radius(radiusSmall).Shrink(0).
-		Label(locales.FilterFiles()).Tooltip(locales.FilterFiles())
-	tint := colors.muted
-	switch {
-	case active:
-		button.Background(colors.accent.Alpha(0.16))
-		tint = a.activeAccent(c)
-	case button.Hovered():
-		button.Background(colors.glassHover)
+func (a *App) searchFilterToggle() {
+	activeFn := func() bool {
+		return a.find.showFiltersSig.Get() || !search.PathFilter{
+			Include: a.find.includeSig.Get(),
+			Exclude: a.find.excludeSig.Get(),
+		}.Empty()
 	}
-	if button.Clicked() {
-		a.find.showFilters = !a.find.showFilters
-	}
-	button.Children(func() { chromeIconView(c, symFilter, 12, tint) })
+	ui.ButtonBase().Role(ui.RoleButton).Label(locales.FilterFiles()).Tooltip(locales.FilterFiles()).
+		Style(
+			s.Width(searchOptionSize),
+			s.Height(searchOptionSize),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(radiusSmall),
+			s.NoShrink(true),
+			s.Background(func() s.Color {
+				if activeFn() {
+					return a.currentPalette().accent.Alpha(0.16)
+				}
+				return s.Transparent
+			}),
+			hoverBg(func() s.Color {
+				if activeFn() {
+					return a.currentPalette().accent.Alpha(0.16)
+				}
+				return a.currentPalette().glassHover
+			}),
+		).
+		OnClick(func() {
+			next := !a.find.showFiltersSig.Peek()
+			a.find.showFilters = next
+			a.find.showFiltersSig.Set(next)
+		}).
+		Children(func() {
+			chromeIconBound(symFilter, 12, func() s.Color {
+				if activeFn() {
+					return a.activeAccent()
+				}
+				return a.currentPalette().muted
+			})
+		})
 }
 
-func (a *App) searchFilterFieldsView(c *ui.Context) {
-	a.searchFilterInput(c, &a.find.include, &a.find.includeInput, locales.IncludeFilesPlaceholder())
-	a.searchFilterInput(c, &a.find.exclude, &a.find.excludeInput, locales.ExcludeFilesPlaceholder())
+func (a *App) searchFilterFieldsView() {
+	a.searchFilterInput(a.find.includeSig, &a.find.include, &a.find.includeEl, locales.IncludeFilesPlaceholder())
+	a.searchFilterInput(a.find.excludeSig, &a.find.exclude, &a.find.excludeEl, locales.ExcludeFilesPlaceholder())
 }
 
-func (a *App) searchFilterInput(c *ui.Context, value *string, handle *ui.Handle, placeholder string) {
-	colors := a.look.palette
-	box := ui.Row(c).FillWidth().Height(searchFieldHeight-4).Shrink(0).Padding(0, 8).
-		AlignItems(ui.Center).Radius(radiusControl)
-	a.styleGlassWell(box, false)
-	if box.FocusWithin() {
-		box.Border(1, colors.accent)
-	}
-	box.Children(func() {
-		field := ui.TextInputBase(c, value).Bind(handle).Grow(1).Shrink(1).MinWidth(0).
-			FontSize(smallFontSize).Placeholder(placeholder).Label(placeholder)
-		if field.Changed() {
-			a.startSearch()
-		}
-		if field.Submitted() {
-			a.openSearchRow(a.find.chosen)
-		}
+func (a *App) searchFilterInput(sig *ui.Signal[string], target *string, el *ui.Element, placeholder string) {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(searchFieldHeight-4),
+		s.NoShrink(true),
+		s.Padding(0, 8),
+		s.Align(s.Center),
+		s.Radius(radiusControl),
+		s.Dynamic(func() s.Attr { return a.glassWellAttr(false) }),
+		focusWithinBorder(func() s.Color { return a.currentPalette().accent }),
+	).Children(func() {
+		field := ui.TextInputBase(sig).
+			Placeholder(placeholder).
+			OnChange(func() {
+				*target = sig.Peek()
+				a.startSearch()
+			}).
+			OnSubmit(func() {
+				a.openSearchRow(a.find.chosen)
+			})
+		field.Ref(el)
+		field.Label(placeholder).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.FontSize(smallFontSize))
 	})
 }
 
-func (a *App) searchClearButton(c *ui.Context) {
-	colors := a.look.palette
-	button := ui.Box(c).Size(searchOptionSize, searchOptionSize).Center().Radius(radiusSmall).Shrink(0).
-		Label(locales.ClearSearch()).Tooltip(locales.ClearSearch())
-	if button.Hovered() {
-		button.Background(colors.glassHover)
-	}
-	if button.Clicked() {
-		a.find.query = ""
-		a.startSearch()
-	}
-	button.Children(func() { chromeIconView(c, symClose, 11, colors.muted) })
+func (a *App) searchClearButton() {
+	ui.ButtonBase().Role(ui.RoleButton).Label(locales.ClearSearch()).Tooltip(locales.ClearSearch()).
+		Style(
+			s.Width(searchOptionSize),
+			s.Height(searchOptionSize),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(radiusSmall),
+			s.NoShrink(true),
+			hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+		).
+		OnClick(func() {
+			a.find.query = ""
+			a.find.querySig.Set("")
+			a.startSearch()
+		}).
+		Children(func() {
+			chromeIconBound(symClose, 11, func() s.Color { return a.currentPalette().muted })
+		})
 }
 
 // searchOption is a small switch inside the search box.
-func (a *App) searchOption(c *ui.Context, on *bool, text string, label string) {
-	colors := a.look.palette
-	option := ui.ToggleBase(c, on).Size(searchOptionSize, searchOptionSize).Center().Radius(radiusSmall).Shrink(0).Label(label).Tooltip(label)
-	tint := colors.muted
-	switch {
-	case *on:
-		option.Background(colors.accent.Alpha(0.16))
-		tint = a.activeAccent(c)
-	case option.Hovered():
-		option.Background(colors.glassHover)
-	}
-	if option.Changed() {
-		a.startSearch()
-	}
-	option.Children(func() { ui.Text(c, text).FontSize(smallFontSize - 1).FontWeight(600).TextColor(tint) })
+func (a *App) searchOption(sig *ui.Signal[bool], target *bool, text string, label string) {
+	ui.ToggleBase(sig).Label(label).Tooltip(label).
+		Style(
+			s.Width(searchOptionSize),
+			s.Height(searchOptionSize),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(radiusSmall),
+			s.NoShrink(true),
+			s.Background(func() s.Color {
+				if sig.Get() {
+					return a.currentPalette().accent.Alpha(0.16)
+				}
+				return s.Transparent
+			}),
+			hoverBg(func() s.Color {
+				if sig.Get() {
+					return a.currentPalette().accent.Alpha(0.16)
+				}
+				return a.currentPalette().glassHover
+			}),
+		).
+		OnChange(func() {
+			*target = sig.Peek()
+			a.startSearch()
+		}).
+		Children(func() {
+			ui.Text(text).Style(
+				s.FontSize(smallFontSize-1),
+				s.FontWeight(600),
+				s.TextColor(func() s.Color {
+					if sig.Get() {
+						return a.activeAccent()
+					}
+					return a.currentPalette().muted
+				}),
+			)
+		})
 }
 
 // searchStatus says how the search stands.
@@ -437,55 +632,88 @@ func searchStatus(find *findInFiles) string {
 	}
 }
 
-func (a *App) searchResultsView(c *ui.Context) {
-	rows := a.find.rows
-	a.find.list.Key = func(row int) any { return row }
-	ui.List(c, &a.find.list, len(rows), func(row int) {
-		if rows[row].isFile {
-			a.searchFileRow(c, row)
+type indexedResultRow struct {
+	index int
+	row   resultRow
+}
+
+func (a *App) searchResultsView() {
+	a.find.listEl = ui.List(func() []indexedResultRow {
+		a.find.revSig.Get()
+		out := make([]indexedResultRow, len(a.find.rows))
+		for i, r := range a.find.rows {
+			out[i] = indexedResultRow{index: i, row: r}
+		}
+		return out
+	}, func(it indexedResultRow) int {
+		return it.index
+	}, func(it indexedResultRow, _ ui.ListRow) {
+		if it.row.isFile {
+			a.searchFileRow(it.index, it.row)
 			return
 		}
-		a.searchHitRow(c, row)
-	}).Grow(1).FillWidth().Padding(4, 6)
+		a.searchHitRow(it.index, it.row)
+	}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4, 6))
 }
 
-func (a *App) searchFileRow(c *ui.Context, index int) {
-	colors := a.look.palette
-	result := a.find.rows[index]
+func (a *App) searchFileRow(index int, result resultRow) {
 	name := path.Base(result.path)
-	row := ui.Row(c).FillWidth().Gap(6).Padding(5, 6, 3, 6).AlignItems(ui.Center)
-	if row.Clicked() {
-		a.openSearchRow(index)
-		return
-	}
-	row.Children(func() {
-		a.fileIconView(c, result.path, smallFontSize)
-		ui.Text(c, name).FontSize(smallFontSize).FontWeight(600).MaxLines(1).Shrink(0)
-		if dir := path.Dir(result.path); dir != "." {
-			ui.Text(c, dir).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(1)
-		}
-		ui.Spacer(c)
-		ui.Text(c, fmt.Sprint(result.count)).FontSize(smallFontSize - 1).TextColor(colors.muted)
-	})
+	dir := path.Dir(result.path)
+	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(5, 6, 3, 6), s.Align(s.Center)).
+		OnClick(func() { a.openSearchRow(index) }).
+		Children(func() {
+			a.fileIconView(result.path, smallFontSize)
+			ui.Text(name).Style(s.FontSize(smallFontSize), s.FontWeight(600), s.MaxLines(1), s.NoShrink(true))
+			if dir != "." {
+				ui.Text(dir).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+					s.Shrink(1),
+				)
+			}
+			ui.Spacer()
+			ui.Text(fmt.Sprint(result.count)).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
+		})
 }
 
-func (a *App) searchHitRow(c *ui.Context, index int) {
-	colors := a.look.palette
-	hit := a.find.rows[index].hit
-	row := ui.Row(c).FillWidth().Gap(8).Padding(3, 6, 3, 12).Radius(radiusControl).AlignItems(ui.Center)
-	switch {
-	case index == a.find.chosen:
-		row.Background(colors.glassSelected)
-	case row.Hovered():
-		row.Background(colors.glassHover)
-	}
-	if row.Clicked() {
-		a.openSearchRow(index)
-		return
-	}
-	row.Children(func() {
-		ui.Text(c, fmt.Sprint(hit.Line+1)).FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0)
-		marks := []textMark{{start: hit.PreviewStart, end: hit.PreviewEnd}}
-		markedText(c, hit.Preview, marks, colors.text, colors.accent)
-	})
+func (a *App) searchHitRow(index int, result resultRow) {
+	hit := result.hit
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Gap(8),
+		s.Padding(3, 6, 3, 12),
+		s.Radius(radiusControl),
+		s.Align(s.Center),
+		s.Background(func() s.Color {
+			if index == a.find.chosenSig.Get() {
+				return a.currentPalette().glassSelected
+			}
+			return s.Transparent
+		}),
+		hoverBg(func() s.Color {
+			if index == a.find.chosenSig.Get() {
+				return a.currentPalette().glassSelected
+			}
+			return a.currentPalette().glassHover
+		}),
+	).
+		OnClick(func() { a.openSearchRow(index) }).
+		Children(func() {
+			ui.Text(fmt.Sprint(hit.Line+1)).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.NoShrink(true),
+			)
+			marks := []textMark{{start: hit.PreviewStart, end: hit.PreviewEnd}}
+			markedText(
+				hit.Preview,
+				marks,
+				func() s.Color { return a.currentPalette().text },
+				func() s.Color { return a.currentPalette().accent },
+			)
+		})
 }

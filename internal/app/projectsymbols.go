@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/lsp"
@@ -46,19 +47,84 @@ type projectSymbolsState struct {
 	results []projectSymbol
 	chosen  int
 	notice  outlineNotice
-	list    ui.ListState
-	input   ui.Handle
+	inputEl ui.Element
+	listEl  *ui.ListElement[indexedProjectSymbol, int]
 	cancel  context.CancelFunc
 	request uint64
 	server  lsp.Server
 	// anchor is the absolute path of the file whose server answers.
 	anchor string
+
+	openSig   *ui.Signal[bool]
+	querySig  *ui.Signal[string]
+	chosenSig *ui.Signal[int]
+	revSig    *ui.Signal[uint64]
+}
+
+type indexedProjectSymbol struct {
+	index  int
+	symbol projectSymbol
+}
+
+func (s *projectSymbolsState) initSignals() {
+	if s.openSig == nil {
+		s.openSig = ui.NewSignal(s.open)
+	}
+	if s.querySig == nil {
+		s.querySig = ui.NewSignal(s.query)
+	}
+	if s.chosenSig == nil {
+		s.chosenSig = ui.NewSignal(s.chosen)
+	}
+	if s.revSig == nil {
+		s.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (s *projectSymbolsState) bump() {
+	s.initSignals()
+	s.revSig.Set(s.revSig.Peek() + 1)
+}
+
+func (s *projectSymbolsState) setOpen(open bool) {
+	s.initSignals()
+	s.open = open
+	s.openSig.Set(open)
+	s.bump()
+}
+
+func (s *projectSymbolsState) setChosen(index int) {
+	s.initSignals()
+	s.chosen = index
+	s.chosenSig.Set(index)
+}
+
+func (s *projectSymbolsState) reset() {
+	s.request++
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	s.initSignals()
+	s.query = ""
+	s.querySig.Set("")
+	s.loading = false
+	s.asked = ""
+	s.results = nil
+	s.notice = outlineNotice{}
+	s.listEl = nil
+	s.server = lsp.Server{}
+	s.anchor = ""
+	s.setChosen(0)
+	s.setOpen(false)
 }
 
 // showProjectSymbols opens the finder for the language of the open file.
 func (a *App) showProjectSymbols() {
 	if a.projectSymbols.open {
-		a.projectSymbols.input.Focus()
+		if a.projectSymbols.inputEl.Valid() {
+			a.projectSymbols.inputEl.Focus()
+		}
 		return
 	}
 	a.hideQuickOpen()
@@ -66,11 +132,14 @@ func (a *App) showProjectSymbols() {
 	a.closeReferences()
 	a.closeProjectSymbols()
 	s := &a.projectSymbols
-	s.open = true
-	s.input.Focus()
+	s.setOpen(true)
+	if s.inputEl.Valid() {
+		s.inputEl.Focus()
+	}
 	d := a.activeTextDocument()
 	if d == nil || d.showsSVGPreview() {
 		s.notice = outlineNotice{message: locales.ProjectSymbolsNeedFile()}
+		s.bump()
 		return
 	}
 	file := d.absolutePath(a.root)
@@ -79,25 +148,25 @@ func (a *App) showProjectSymbols() {
 	switch {
 	case !supported:
 		s.notice = outlineNotice{message: locales.SymbolsUnsupported(d.name())}
+		s.bump()
 	case !registry.Enabled(known.ID):
 		s.notice = outlineNotice{message: locales.SymbolsTurnedOff(known.Name), detail: locales.DefinitionTurnOnHint()}
+		s.bump()
 	default:
 		s.server, s.anchor = known.Server, file
+		s.bump()
 	}
 }
 
 // closeProjectSymbols closes the finder and ends its request.
 func (a *App) closeProjectSymbols() {
-	request := a.projectSymbols.request + 1
-	if a.projectSymbols.cancel != nil {
-		a.projectSymbols.cancel()
-	}
-	a.projectSymbols = projectSymbolsState{request: request}
+	a.projectSymbols.reset()
 }
 
 // projectQueryChanged asks for the symbols of the new query once typing pauses.
 func (a *App) projectQueryChanged() {
 	s := &a.projectSymbols
+	s.querySig.Set(s.query)
 	s.request++
 	if s.cancel != nil {
 		s.cancel()
@@ -105,10 +174,13 @@ func (a *App) projectQueryChanged() {
 	}
 	query := strings.TrimSpace(s.query)
 	if query == "" || s.anchor == "" {
-		s.loading, s.results, s.asked, s.chosen = false, nil, "", 0
+		s.loading, s.results, s.asked = false, nil, ""
+		s.setChosen(0)
+		s.bump()
 		return
 	}
 	s.loading = true
+	s.bump()
 	request := s.request
 	a.after(projectSymbolDelay, func() {
 		if a.projectSymbols.open && a.projectSymbols.request == request {
@@ -150,14 +222,21 @@ func (a *App) projectSymbolsAnswered(query string, symbols []lsp.ProjectSymbol, 
 			detail = locales.ServerInstall(s.server.Install)
 		}
 		s.notice = outlineNotice{message: locales.ServerMissing(s.server.Name), detail: detail}
+		s.bump()
 	case errors.Is(err, lsp.ErrUnsupported):
 		s.notice = outlineNotice{message: locales.ProjectSymbolsServerUnsupported(s.server.Name)}
+		s.bump()
 	case err != nil:
 		slog.Warn("project symbols", "server", s.server.Name, "root", a.root, "error", err)
 		s.notice = outlineNotice{message: locales.SymbolsFailed()}
+		s.bump()
 	default:
-		s.results, s.asked, s.chosen = a.projectSymbolsOf(query, symbols), query, 0
-		s.list.ScrollTo(0, ui.Start)
+		s.results, s.asked = a.projectSymbolsOf(query, symbols), query
+		s.setChosen(0)
+		if s.listEl != nil {
+			s.listEl.ScrollTo(0, style.Start)
+		}
+		s.bump()
 	}
 }
 
@@ -201,8 +280,11 @@ func (a *App) moveProjectSymbolChoice(step int) {
 	if len(s.results) == 0 {
 		return
 	}
-	s.chosen = max(0, min(s.chosen+step, len(s.results)-1))
-	s.list.ScrollIntoView(s.chosen)
+	next := max(0, min(s.chosen+step, len(s.results)-1))
+	s.setChosen(next)
+	if s.listEl != nil {
+		s.listEl.ScrollTo(next, style.Center)
+	}
 }
 
 // acceptProjectSymbol goes to the chosen symbol, which Go Back returns from.
@@ -220,36 +302,35 @@ func (a *App) acceptProjectSymbol() {
 	a.openLocation(target)
 }
 
-func (a *App) projectSymbolsView(c *ui.Context) {
-	if !a.projectSymbols.open {
-		return
-	}
-	a.finderPanel(c, &a.projectSymbols.open, func() { a.projectSymbolsContent(c) })
-	if !a.projectSymbols.open {
-		a.closeProjectSymbols()
-	}
+func (a *App) projectSymbolsView() {
+	ui.Watch(a.projectSymbols.openSig.Get, func(open bool, prev bool) {
+		if !open && prev && a.projectSymbols.open {
+			a.closeProjectSymbols()
+		}
+	})
+	a.finderPanel(a.projectSymbols.openSig, func() { a.projectSymbolsContent() })
 }
 
-func (a *App) projectSymbolsContent(c *ui.Context) {
-	colors := a.look.palette
+func (a *App) projectSymbolsContent() {
 	s := &a.projectSymbols
-	finderMoveShortcuts(c, a.moveProjectSymbolChoice)
-	submitted := false
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Padding(13, 16).Children(func() {
-			input := ui.TextInputBase(c, &s.query).Bind(&s.input).Grow(1).FontSize(15).
-				Placeholder(locales.ProjectSymbolsPlaceholder()).Label(locales.MenuGoToProjectSymbol())
-			if input.Changed() {
-				a.projectQueryChanged()
-			}
-			submitted = input.Submitted()
+	finderMoveShortcuts(a.moveProjectSymbolChoice)
+	ui.Column().Style(style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(13, 16)).Children(func() {
+			input := ui.TextInputBase(s.querySig).
+				Placeholder(locales.ProjectSymbolsPlaceholder()).
+				OnChange(func() {
+					s.query = s.querySig.Peek()
+					a.projectQueryChanged()
+				}).
+				OnSubmit(func() {
+					a.acceptProjectSymbol()
+				})
+			input.Ref(&s.inputEl)
+			input.Label(locales.MenuGoToProjectSymbol()).AutoFocus().Style(style.Grow(1), style.FontSize(15))
 		})
-		ui.Box(c).FillWidth().Height(1).Background(colors.border)
-		a.projectSymbolResults(c)
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(func() style.Color { return a.currentPalette().border }))
+		a.projectSymbolResults()
 	})
-	if submitted {
-		a.acceptProjectSymbol()
-	}
 }
 
 // projectSymbolsMessage says why the finder shows no rows, and is empty when
@@ -272,38 +353,69 @@ func (a *App) projectSymbolsMessage() outlineNotice {
 	}
 }
 
-func (a *App) projectSymbolResults(c *ui.Context) {
+func (a *App) projectSymbolResults() {
 	s := &a.projectSymbols
-	if message := a.projectSymbolsMessage(); message.message != "" {
-		a.finderNote(c, message.message, message.detail)
-		return
-	}
-	clicked := noRow
-	ui.List(c, &s.list, len(s.results), func(row int) {
-		if a.projectSymbolRow(c, row) {
-			clicked = row
+	ui.DynamicOn(func() outlineNotice {
+		s.revSig.Get()
+		return a.projectSymbolsMessage()
+	}, func(message outlineNotice) {
+		if message.message != "" {
+			a.finderNote(message.message, message.detail)
+			return
 		}
-	}).FillWidth().Height(finderHeightFor(len(s.results))).Padding(finderListInset)
-	if clicked != noRow {
-		s.chosen = clicked
-		a.acceptProjectSymbol()
-	}
+		list := ui.List(func() []indexedProjectSymbol {
+			s.revSig.Get()
+			out := make([]indexedProjectSymbol, len(s.results))
+			for i, sym := range s.results {
+				out[i] = indexedProjectSymbol{index: i, symbol: sym}
+			}
+			return out
+		}, func(it indexedProjectSymbol) int {
+			return it.index
+		}, func(it indexedProjectSymbol, _ ui.ListRow) {
+			a.projectSymbolRow(it.index, it.symbol)
+		}).Style(
+			style.Width(style.Fill),
+			style.Height(func() style.Length {
+				s.revSig.Get()
+				return style.Px(finderHeightFor(len(s.results)))
+			}),
+			style.Padding(finderListInset),
+		)
+		s.listEl = list
+	})
 }
 
-// projectSymbolRow builds one row and reports a click on it.
-func (a *App) projectSymbolRow(c *ui.Context, index int) bool {
-	colors := a.look.palette
-	symbol := a.projectSymbols.results[index]
-	row := a.finderRow(c, a.projectSymbols.chosen, index)
-	clicked := row.Clicked()
-	row.Children(func() {
-		ui.Box(c).Size(5, 5).Radius(3).Shrink(0).Background(outlineKindColor(symbol.kind, colors))
-		markedText(c, symbol.name, marksFrom(symbol.positions, 0), colors.text, colors.accent)
+// projectSymbolRow builds one row.
+func (a *App) projectSymbolRow(index int, symbol projectSymbol) {
+	row := a.finderRow(a.projectSymbols.chosenSig.Get, index)
+	row.OnClick(func() {
+		a.projectSymbols.setChosen(index)
+		a.acceptProjectSymbol()
+	}).Children(func() {
+		ui.Box().Style(style.Width(5), style.Height(5), style.Radius(3), style.NoShrink(true), style.Background(func() style.Color {
+			return outlineKindColor(symbol.kind, a.currentPalette())
+		}))
+		markedText(
+			symbol.name,
+			marksFrom(symbol.positions, 0),
+			func() style.Color { return a.currentPalette().text },
+			func() style.Color { return a.currentPalette().accent },
+		)
 		if symbol.container != "" {
-			ui.Text(c, symbol.container).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(1)
+			ui.Text(symbol.container).Style(
+				style.FontSize(smallFontSize-1),
+				style.TextColor(func() style.Color { return a.currentPalette().muted }),
+				style.MaxLines(1),
+				style.Shrink(1),
+			)
 		}
-		ui.Spacer(c)
-		ui.Text(c, filepath.ToSlash(symbol.shown)).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(2)
+		ui.Spacer()
+		ui.Text(filepath.ToSlash(symbol.shown)).Style(
+			style.FontSize(smallFontSize-1),
+			style.TextColor(func() style.Color { return a.currentPalette().muted }),
+			style.MaxLines(1),
+			style.Shrink(2),
+		)
 	})
-	return clicked
 }

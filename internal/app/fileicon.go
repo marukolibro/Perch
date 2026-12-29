@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"path"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/fileicons"
@@ -32,20 +33,21 @@ type fileIconChoice struct {
 
 // fileIconView draws the icon of a file of the project: the icon its kind of
 // file has, in the color for the theme's appearance, or a plain page.
-func (a *App) fileIconView(c *ui.Context, relPath string, size float32) ui.Element {
+func (a *App) fileIconView(relPath string, size float32) ui.Element {
 	choice := a.fileIconFor(relPath)
 	if !choice.found {
-		return ui.Icon(c, iconFile).FontSize(size).TextColor(a.look.palette.muted)
+		return ui.Icon(iconFile).Style(s.FontSize(size), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
 	svg := a.fileIconSVG(choice.icon)
 	if svg == nil {
-		return ui.Icon(c, iconFile).FontSize(size).TextColor(a.look.palette.muted)
+		return ui.Icon(iconFile).Style(s.FontSize(size), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
-	color := choice.icon.Light
-	if a.look.theme.Dark {
-		color = choice.icon.Dark
-	}
-	return coloredIcon(c, svg, size).TextColor(ui.Hex(color))
+	return coloredIcon(svg, size).Style(s.TextColor(func() s.Color {
+		if a.currentLook().theme.Dark {
+			return s.Hex(choice.icon.Dark)
+		}
+		return s.Hex(choice.icon.Light)
+	}))
 }
 
 // fileIconFor finds the icon of a path once.
@@ -89,38 +91,65 @@ func (a *App) fileIconSVG(icon fileicons.Icon) *ui.SVG {
 
 // treeIconView draws the icon of a row of the tree: the folder's icon, open or
 // closed, or the file's icon.
-func (a *App) treeIconView(c *ui.Context, item string, isDir bool, quiet bool) {
-	var icon ui.Element
+func (a *App) treeIconView(item string, isDir bool) {
+	opacityFn := func() float32 {
+		a.ignoreVersion.Get()
+		if a.treeRowIgnored(item) {
+			return ignoredRowAlpha
+		}
+		return 1
+	}
 	if isDir {
-		icon = a.folderIconView(c, path.Base(item), a.tree.Open.Has(item))
-	} else {
-		icon = a.fileIconView(c, item, iconFontSize)
+		a.folderIconDynamic(path.Base(item), func() bool {
+			return a.treeExpanded.Has(item)
+		}).Style(s.Opacity(opacityFn))
+		return
 	}
-	if quiet {
-		icon.Opacity(ignoredRowAlpha)
+	a.fileIconView(item, iconFontSize).Style(s.Opacity(opacityFn))
+}
+
+// folderIconDynamic draws a folder's icon whose open/closed glyph follows openFn.
+func (a *App) folderIconDynamic(name string, openFn func() bool) ui.Element {
+	icon, err := fileicons.ForFolder(name)
+	if err != nil {
+		slog.Warn("find a folder icon", "folder", name, "error", err)
+		return ui.Icon(iconFolder).Style(s.FontSize(iconFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
+	closedSVG := a.folderIconSVG(icon, false)
+	openSVG := a.folderIconSVG(icon, true)
+	if closedSVG == nil && openSVG == nil {
+		return ui.Icon(iconFolder).Style(s.FontSize(iconFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+	}
+	return ui.Image(func() ui.ImageSource {
+		if openFn() && openSVG != nil {
+			return openSVG
+		}
+		if closedSVG != nil {
+			return closedSVG
+		}
+		return openSVG
+	}).Style(s.Width(iconFontSize), s.Height(iconFontSize), s.NoShrink(true), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 }
 
 // folderIconView draws a folder's icon: its own, in its colors, or the plain
 // folder in the theme's quiet color.
-func (a *App) folderIconView(c *ui.Context, name string, open bool) ui.Element {
-	colors := a.look.palette
+func (a *App) folderIconView(name string, open bool) ui.Element {
 	icon, err := fileicons.ForFolder(name)
 	if err != nil {
 		slog.Warn("find a folder icon", "folder", name, "error", err)
-		return ui.Icon(c, iconFolder).FontSize(iconFontSize).TextColor(colors.muted)
+		return ui.Icon(iconFolder).Style(s.FontSize(iconFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
 	svg := a.folderIconSVG(icon, open)
 	if svg == nil {
-		return ui.Icon(c, iconFolder).FontSize(iconFontSize).TextColor(colors.muted)
+		return ui.Icon(iconFolder).Style(s.FontSize(iconFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
-	return coloredIcon(c, svg, iconFontSize).TextColor(colors.muted)
+	return coloredIcon(svg, iconFontSize).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }))
 }
 
 // coloredIcon shows an icon in its own colors, as ui.Icon draws every shape in
 // the text's: only its currentColor parts take the text color.
-func coloredIcon(c *ui.Context, svg *ui.SVG, size float32) ui.Element {
-	return ui.Image(c, svg).Size(size, size).Shrink(0)
+func coloredIcon(svg *ui.SVG, size float32) ui.Element {
+	return ui.Image(svg).Style(s.Width(size), s.Height(size), s.NoShrink(true))
 }
 
 // folderIconSVG parses a folder icon once, and returns nil for one that cannot

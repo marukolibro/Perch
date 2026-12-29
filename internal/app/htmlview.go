@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/htmlblock"
@@ -24,18 +25,22 @@ var htmlHeadingSizes = [...]float32{30, 24, 20, 17, 15, 14}
 
 // attachMarkdownActions makes a document's links, context menus, and HTML blocks work.
 func (a *App) attachMarkdownActions(d *document) {
-	d.markdownOptions.OnLink = func(target string) { a.openLink(d, target) }
+	d.markdownOptions.Anchor = func() string { return d.anchorSig.Get() }
+	d.markdownOptions.OnLink = func(target string) bool {
+		a.openLink(d, target)
+		return true
+	}
 	d.markdownOptions.LinkMenu = func(m *ui.Menu, target string) {
-		if m.Item(locales.OpenLink()).Chosen() {
+		m.Item(locales.OpenLink()).OnClick(func() {
 			a.openLink(d, target)
-		}
-		if m.Item(locales.CopyLink()).Chosen() {
+		})
+		m.Item(locales.CopyLink()).OnClick(func() {
 			a.copyText(target)
-		}
+		})
 		m.Separator()
 		m.EditItems()
 	}
-	d.markdownOptions.HTML = func(c *ui.Context, source string) { a.htmlBlocksView(c, d, source) }
+	d.markdownOptions.HTML = func(source string) { a.htmlBlocksView(d, source) }
 }
 
 // openLink follows a link of a document: an anchor in the same Markdown view,
@@ -51,8 +56,10 @@ func (a *App) openLink(d *document, target string) {
 		go a.openExternal(target)
 	case "":
 		if address.Path == "" && address.Fragment != "" {
-			d.markdownOptions.Anchor = address.Fragment
-			d.markdownOptions.AnchorVersion++
+			d.anchorSig.Set(address.Fragment)
+			if d.mdView != nil {
+				d.mdView.ScrollToAnchor(address.Fragment)
+			}
 			return
 		}
 		a.openRelativeLink(d, address.Path, address.Fragment)
@@ -81,53 +88,58 @@ func (a *App) openRelativeLink(d *document, target string, fragment string) {
 	if current := a.activeDocument(); current != nil && current.path == relPath {
 		a.chooseTab(a.active)
 		if fragment != "" && current.isMarkdown() {
-			current.markdownOptions.Anchor = fragment
-			current.markdownOptions.AnchorVersion++
+			current.anchorSig.Set(fragment)
+			if current.mdView != nil {
+				current.mdView.ScrollToAnchor(fragment)
+			}
 		}
 	}
 }
 
 // htmlBlocksView shows an HTML block of a Markdown file.
-func (a *App) htmlBlocksView(c *ui.Context, d *document, source string) {
+func (a *App) htmlBlocksView(d *document, source string) {
 	blocks, err := d.htmlBlocks(source)
 	if err != nil {
-		ui.Text(c, source).TextColor(a.look.palette.muted)
+		ui.Text(source).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }))
 		return
 	}
-	ui.Column(c).FillWidth().Gap(htmlBlockGap).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(htmlBlockGap)).Children(func() {
 		for index, block := range blocks {
-			c.Key(index)
-			a.htmlBlockView(c, d, block)
+			ui.Box().Key(index).Style(s.Width(s.Fill)).Children(func() {
+				a.htmlBlockView(d, block)
+			})
 		}
 	})
 }
 
-func (a *App) htmlBlockView(c *ui.Context, d *document, block htmlblock.Block) {
+func (a *App) htmlBlockView(d *document, block htmlblock.Block) {
 	if block.Rule {
-		ui.Box(c).FillWidth().Height(1).Background(a.look.palette.border)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentPalette().border }))
 		return
 	}
-	ui.Column(c).FillWidth().Gap(htmlItemGap).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(htmlItemGap)).Children(func() {
 		for index, line := range block.Lines {
-			c.Key(index)
-			a.htmlLineView(c, d, block, line)
+			ui.Box().Key(index).Style(s.Width(s.Fill)).Children(func() {
+				a.htmlLineView(d, block, line)
+			})
 		}
 	})
 }
 
-func (a *App) htmlLineView(c *ui.Context, d *document, block htmlblock.Block, line []htmlblock.Item) {
+func (a *App) htmlLineView(d *document, block htmlblock.Block, line []htmlblock.Item) {
 	if !hasImage(line) {
-		a.htmlTextView(c, d, block, line)
+		a.htmlTextView(d, block, line)
 		return
 	}
-	ui.Row(c).FillWidth().Wrap().Gap(htmlItemGap).AlignItems(ui.Center).Justify(flexAlign(block.Align)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(htmlItemGap), s.Align(s.Center), s.Justify(flexAlign(block.Align))).Children(func() {
 		for index, item := range line {
-			c.Key(index)
-			if item.Image != nil {
-				a.htmlImageView(c, d, item)
-				continue
-			}
-			a.htmlTextView(c, d, htmlblock.Block{Heading: block.Heading}, []htmlblock.Item{item})
+			ui.Box().Key(index).Children(func() {
+				if item.Image != nil {
+					a.htmlImageView(d, item)
+					return
+				}
+				a.htmlTextView(d, htmlblock.Block{Heading: block.Heading}, []htmlblock.Item{item})
+			})
 		}
 	})
 }
@@ -141,51 +153,52 @@ func hasImage(line []htmlblock.Item) bool {
 	return false
 }
 
-func flexAlign(align htmlblock.Align) ui.Align {
+func flexAlign(align htmlblock.Align) s.Alignment {
 	switch align {
 	case htmlblock.AlignCenter:
-		return ui.Center
+		return s.Center
 	case htmlblock.AlignEnd:
-		return ui.End
+		return s.End
 	default:
-		return ui.Start
+		return s.Start
 	}
 }
 
-func (a *App) htmlTextView(c *ui.Context, d *document, block htmlblock.Block, line []htmlblock.Item) {
-	text := ui.RichText(c).FillWidth().TextAlign(flexAlign(block.Align))
+func (a *App) htmlTextView(d *document, block htmlblock.Block, line []htmlblock.Item) {
+	attrs := s.Of(s.Width(s.Fill), s.TextAlign(flexAlign(block.Align)))
 	if block.Heading > 0 {
-		text.FontSize(htmlHeadingSizes[block.Heading-1]).FontWeight(650)
+		attrs = s.Of(attrs, s.FontSize(htmlHeadingSizes[block.Heading-1]), s.FontWeight(650))
 	}
-	text.Children(func() {
+	ui.RichText(func() {
 		if block.Bullet {
-			ui.Text(c, "•  ")
+			ui.Text("•  ")
 		}
 		for index, item := range line {
-			c.Key(index)
-			a.htmlSpanView(c, d, item)
+			a.htmlSpanView(d, index, item)
 		}
-	})
+	}).Style(attrs)
 }
 
-func (a *App) htmlSpanView(c *ui.Context, d *document, item htmlblock.Item) {
+func (a *App) htmlSpanView(d *document, index int, item htmlblock.Item) {
 	var span ui.Element
 	if item.Link != "" {
-		span = ui.Link(c, item.Text, item.Link)
-		if span.Clicked() && isRelativeLink(item.Link) {
-			a.openLink(d, item.Link)
+		link := ui.Link(item.Text, item.Link)
+		if isRelativeLink(item.Link) {
+			link.OnClick(func() { a.openLink(d, item.Link) })
 		}
+		span = link
 	} else {
-		span = ui.Text(c, item.Text)
+		span = ui.Text(item.Text)
 	}
+	span.Key(index)
 	if item.Bold {
-		span.FontWeight(600)
+		span.Style(s.FontWeight(600))
 	}
 	if item.Italic {
-		span.Italic()
+		span.Style(s.Italic(true))
 	}
 	if item.Code {
-		span.Background(a.look.palette.hover)
+		span.Style(s.Background(func() s.Color { return a.currentPalette().hover }))
 	}
 }
 
@@ -195,54 +208,65 @@ func isRelativeLink(target string) bool {
 	return err == nil && address.Scheme == ""
 }
 
-func (a *App) htmlImageView(c *ui.Context, d *document, item htmlblock.Item) {
-	address := item.Image.Light
-	if a.look.theme.Dark {
-		address = item.Image.Dark
-	}
-	frame := ui.Box(c).MaxWidthPercent(100)
-	if item.Link != "" && frame.Clicked() {
-		a.openLink(d, item.Link)
+func (a *App) htmlImageView(d *document, item htmlblock.Item) {
+	frame := ui.Box().Style(s.MaxWidth(s.Percent(100)))
+	if item.Link != "" {
+		frame.OnClick(func() { a.openLink(d, item.Link) })
 	}
 	frame.Children(func() {
-		if source := a.imageFor(d, address); source != nil {
-			showImage(c, source, *item.Image)
-			return
-		}
-		a.imagePillView(c, *item.Image, item.Link != "")
+		ui.Dynamic(func() {
+			d.imageRevSig.Get()
+			address := item.Image.Light
+			if a.currentLook().theme.Dark {
+				address = item.Image.Dark
+			}
+			if source := a.imageFor(d, address); source != nil {
+				showImage(source, *item.Image)
+				return
+			}
+			a.imagePillView(*item.Image, item.Link != "")
+		})
 	})
 }
 
 // showImage draws an image at the size the HTML gives it, keeping its shape.
-func showImage(c *ui.Context, source ui.ImageSource, image htmlblock.Image) {
+func showImage(source ui.ImageSource, image htmlblock.Image) {
 	width, height := ui.ImageSize(source)
-	element := ui.Image(c, source).Radius(radiusControl).MaxWidthPercent(100)
+	attrs := s.Of(s.Radius(radiusControl), s.MaxWidth(s.Percent(100)))
 	if width > 0 && height > 0 {
-		element.AspectRatio(width / height)
+		attrs = s.Of(attrs, s.AspectRatio(width/height))
 	}
 	switch {
 	case image.Width > 0:
-		element.Width(float32(image.Width))
+		attrs = s.Of(attrs, s.Width(float32(image.Width)))
 	case image.Height > 0 && height > 0:
-		element.Width(float32(image.Height) * width / height)
+		attrs = s.Of(attrs, s.Width(float32(image.Height)*width/height))
 	}
-	element.Label(image.Alt)
+	ui.Image(func() ui.ImageSource { return source }).Style(attrs).Label(image.Alt)
 }
 
 // imagePillView stands in for a picture Perch does not show, such as a badge
 // on the web, which Perch does not fetch.
-func (a *App) imagePillView(c *ui.Context, image htmlblock.Image, linked bool) {
-	colors := a.look.palette
+func (a *App) imagePillView(image htmlblock.Image, linked bool) {
 	label := image.Alt
 	if label == "" {
 		label = locales.ImageFallback()
 	}
-	color := colors.muted
-	if linked {
-		color = colors.accent
-	}
-	ui.Row(c).Padding(3, 8).Radius(htmlPillRound).Background(colors.hover.Alpha(0.6)).Children(func() {
-		ui.Text(c, label).FontSize(smallFontSize).TextColor(color).MaxLines(1)
+	ui.Row().Style(
+		s.Padding(3, 8),
+		s.Radius(htmlPillRound),
+		s.Background(func() s.Color { return a.currentPalette().hover.Alpha(0.6) }),
+	).Children(func() {
+		ui.Text(label).Style(
+			s.FontSize(smallFontSize),
+			s.TextColor(func() s.Color {
+				if linked {
+					return a.currentPalette().accent
+				}
+				return a.currentPalette().muted
+			}),
+			s.MaxLines(1),
+		)
 	})
 }
 
@@ -263,6 +287,7 @@ func (a *App) imageFor(d *document, address string) ui.ImageSource {
 		a.post(func() {
 			if err == nil {
 				d.images[address] = source
+				d.bumpImageRev()
 			}
 		})
 	}()

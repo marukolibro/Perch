@@ -252,8 +252,8 @@ func TestRevealInTreeExpandsNestedFoldersAndSelectsRow(t *testing.T) {
 
 	a, tester := openWorkspace(t, root)
 	a.openFile("a/b/c/leaf.go")
-	a.sidebarTab = sidebarSearch
-	a.sidebarHidden = true
+	a.setSidebarTab(sidebarSearch)
+	a.setSidebarHidden(true)
 	tester.Frame()
 
 	a.revealActiveFile()
@@ -262,7 +262,7 @@ func TestRevealInTreeExpandsNestedFoldersAndSelectsRow(t *testing.T) {
 		t.Fatalf("reveal left hidden=%v tab=%d", a.sidebarHidden, a.sidebarTab)
 	}
 	for _, dir := range []string{"a", "a/b", "a/b/c"} {
-		if !a.tree.Open.Has(dir) {
+		if !a.treeExpanded.Has(dir) {
 			t.Errorf("folder %q was not expanded", dir)
 		}
 	}

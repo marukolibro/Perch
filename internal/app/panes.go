@@ -40,31 +40,110 @@ type paneDropPayload struct {
 // document share one underlying *document and editor.Buffer while keeping
 // independent view, scroll, caret, and Markdown/SVG preview state.
 type paneTab struct {
-	doc           *document
-	view          *editor.State
-	focus         ui.Handle
-	markdownView  int
-	previewScroll ui.ScrollState
-	scrollTo      float64
-	scrollPending bool
+	doc             *document
+	view            *editor.State
+	focusEl         ui.Element
+	markdownView    int
+	markdownViewSig *ui.Signal[int]
+	previewScroll   *ui.ScrollState
+	scrollTo        float64
+	scrollPending   bool
+}
+
+func newPaneTab(d *document) *paneTab {
+	mode := markdownPreview
+	if d != nil {
+		mode = d.markdownView
+	}
+	return &paneTab{
+		doc:             d,
+		markdownView:    mode,
+		markdownViewSig: ui.NewSignal(mode),
+		previewScroll:   ui.NewScrollState(),
+	}
+}
+
+func (t *paneTab) setMarkdownView(mode int) {
+	t.markdownView = mode
+	if t.markdownViewSig != nil {
+		t.markdownViewSig.Set(mode)
+	}
 }
 
 // paneNode is either an internal binary split branch (axis != axisNone) or a
 // leaf island (axis == axisNone) holding its own tab strip.
 type paneNode struct {
-	id      uint64
-	axis    splitAxis
-	percent float32
-	first   *paneNode
-	second  *paneNode
+	id         uint64
+	axis       splitAxis
+	percent    float32
+	percentSig *ui.Signal[float32]
+	first      *paneNode
+	second     *paneNode
 
 	// Leaf fields:
-	tabs     []*paneTab
-	active   int
-	tabBarW  float32
-	tabsMenu bool
-	bounds   ui.Rect
-	dropZone dropZone
+	tabs        []*paneTab
+	active      int
+	activeSig   *ui.Signal[int]
+	tabsRev     *ui.Signal[uint64]
+	tabBarW     float32
+	tabsMenu    bool
+	tabsMenuSig *ui.Signal[bool]
+	bounds      ui.Rect
+	dropZone    dropZone
+	dropZoneSig *ui.Signal[dropZone]
+}
+
+func (n *paneNode) initSignals() {
+	if n.percentSig == nil {
+		n.percentSig = ui.NewSignal(initialSplitPercent)
+	}
+	if n.activeSig == nil {
+		n.activeSig = ui.NewSignal(n.active)
+	}
+	if n.tabsRev == nil {
+		n.tabsRev = ui.NewSignal(uint64(0))
+	}
+	if n.tabsMenuSig == nil {
+		n.tabsMenuSig = ui.NewSignal(n.tabsMenu)
+	}
+	if n.dropZoneSig == nil {
+		n.dropZoneSig = ui.NewSignal(n.dropZone)
+	}
+}
+
+func (n *paneNode) setPercent(p float32) {
+	n.percent = p
+	if n.percentSig != nil {
+		n.percentSig.Set(p)
+	}
+}
+
+func (n *paneNode) setTabsMenu(open bool) {
+	n.tabsMenu = open
+	if n.tabsMenuSig != nil {
+		n.tabsMenuSig.Set(open)
+	}
+}
+
+func (n *paneNode) setDropZone(z dropZone) {
+	n.dropZone = z
+	if n.dropZoneSig != nil {
+		n.dropZoneSig.Set(z)
+	}
+}
+
+func (n *paneNode) setActive(idx int) {
+	n.active = idx
+	if n.activeSig != nil {
+		n.activeSig.Set(idx)
+	}
+}
+
+func (n *paneNode) bumpTabs() {
+	if n.activeSig != nil {
+		n.activeSig.Set(n.active)
+	}
+	bumpSignal(n.tabsRev)
 }
 
 func (n *paneNode) isLeaf() bool {
@@ -94,14 +173,50 @@ func (n *paneNode) tabIndex(d *document) int {
 
 // paneManager owns the recursive binary split tree, focus, zoom, and drag state.
 type paneManager struct {
-	root    *paneNode
-	focused uint64
-	zoomed  uint64
-	nextID  uint64
+	root       *paneNode
+	focused    uint64
+	focusedSig *ui.Signal[uint64]
+	zoomed     uint64
+	zoomedSig  *ui.Signal[uint64]
+	treeRev    *ui.Signal[uint64]
+	nextID     uint64
 	// lastTab is the tab that owned the document's shared Markdown view mode
 	// and preview scroll during the previous sync, so focus moves can save
 	// and restore each tab's own copies.
 	lastTab *paneTab
+}
+
+func (m *paneManager) initSignals() {
+	if m.focusedSig == nil {
+		m.focusedSig = ui.NewSignal(m.focused)
+	}
+	if m.zoomedSig == nil {
+		m.zoomedSig = ui.NewSignal(m.zoomed)
+	}
+	if m.treeRev == nil {
+		m.treeRev = ui.NewSignal(uint64(0))
+	}
+}
+
+func (m *paneManager) setFocused(id uint64) {
+	m.initSignals()
+	m.focused = id
+	m.focusedSig.Set(id)
+}
+
+func (m *paneManager) setZoomed(id uint64) {
+	m.initSignals()
+	if m.zoomed == id {
+		return
+	}
+	m.zoomed = id
+	m.zoomedSig.Set(id)
+	bumpSignal(m.treeRev)
+}
+
+func (m *paneManager) bumpTree() {
+	m.initSignals()
+	bumpSignal(m.treeRev)
 }
 
 func (m *paneManager) newID() uint64 {
@@ -110,15 +225,19 @@ func (m *paneManager) newID() uint64 {
 }
 
 func (m *paneManager) newLeaf() *paneNode {
-	return &paneNode{id: m.newID(), active: noDocument}
+	leaf := &paneNode{id: m.newID(), active: noDocument}
+	leaf.initSignals()
+	return leaf
 }
 
 func (m *paneManager) reset() {
+	m.initSignals()
 	leaf := m.newLeaf()
 	m.root = leaf
-	m.focused = leaf.id
-	m.zoomed = 0
+	m.setFocused(leaf.id)
+	m.setZoomed(0)
 	m.lastTab = nil
+	m.bumpTree()
 }
 
 func (m *paneManager) ensure() *paneNode {
@@ -225,11 +344,12 @@ func (m *paneManager) splitLeaf(target *paneNode, axis splitAxis, newFirst bool)
 	}
 	sibling := m.newLeaf()
 	branch := &paneNode{
-		id:      m.newID(),
-		axis:    axis,
-		percent: initialSplitPercent,
-		first:   target,
-		second:  sibling,
+		id:         m.newID(),
+		axis:       axis,
+		percent:    initialSplitPercent,
+		percentSig: ui.NewSignal(initialSplitPercent),
+		first:      target,
+		second:     sibling,
 	}
 	if newFirst {
 		branch.first, branch.second = sibling, target
@@ -243,6 +363,7 @@ func (m *paneManager) splitLeaf(target *paneNode, axis splitAxis, newFirst bool)
 			parent.second = branch
 		}
 	}
+	m.bumpTree()
 	return sibling
 }
 
@@ -269,16 +390,14 @@ func (m *paneManager) removeLeaf(targetID uint64) *paneNode {
 			grand.second = promoted
 		}
 	}
-	if m.zoomed == targetID {
-		m.zoomed = 0
-	}
-	if !m.isSplit() {
-		m.zoomed = 0
+	if m.zoomed == targetID || !m.isSplit() {
+		m.setZoomed(0)
 	}
 	next := m.firstLeaf(promoted)
 	if next != nil {
-		m.focused = next.id
+		m.setFocused(next.id)
 	}
+	m.bumpTree()
 	return next
 }
 
@@ -299,7 +418,7 @@ func (m *paneManager) equalize() {
 		}
 		c1 := spanCount(n.first, n.axis)
 		c2 := spanCount(n.second, n.axis)
-		n.percent = 100 * float32(c1) / float32(c1+c2)
+		n.setPercent(100 * float32(c1) / float32(c1+c2))
 		walk(n.first)
 		walk(n.second)
 	}
@@ -402,14 +521,13 @@ func (a *App) syncPaneViews() {
 	claimed := map[*document]*editor.State{}
 
 	// The document keeps one shared Markdown view mode for whichever tab has
-	// focus; every tab keeps its own mode and ScrollState (never copied by value,
-	// since ui.ScrollState embeds a unique ui.Handle).
+	// focus; every tab keeps its own mode and ScrollState.
 	cur := focused.activeTab()
 	if prev := a.panes.lastTab; prev != nil && prev != cur && prev.doc != nil {
-		prev.markdownView = prev.doc.markdownView
+		prev.setMarkdownView(prev.doc.markdownView)
 	}
 	if cur != nil && cur != a.panes.lastTab && cur.doc != nil {
-		cur.doc.markdownView = cur.markdownView
+		cur.doc.setMarkdownView(cur.markdownView)
 	}
 	a.panes.lastTab = cur
 
@@ -466,6 +584,7 @@ func (a *App) syncPaneViews() {
 			}
 		}
 	}
+	a.bumpDocs()
 }
 
 func (a *App) otherPaneHoldsEditor(skipPaneID uint64, ed *editor.State) bool {
@@ -499,14 +618,14 @@ func (a *App) focusPane(id uint64) {
 	if a.panes.focused != leaf.id {
 		a.forgetCaretWord()
 		a.closeOutline()
-		a.panes.focused = leaf.id
+		a.panes.setFocused(leaf.id)
 	}
 	if a.panes.zoomed != 0 && a.panes.zoomed != leaf.id {
-		a.panes.zoomed = 0
+		a.panes.setZoomed(0)
 	}
 	a.syncPaneViews()
 	if tab := leaf.activeTab(); tab != nil && tab.doc != nil && !tab.doc.external {
-		a.treeRow = a.treeRowFor(tab.doc.path)
+		a.treeSelected.Set(tab.doc.path)
 	}
 }
 
@@ -523,15 +642,13 @@ func (a *App) attachDocToPane(pane *paneNode, d *document) {
 		return
 	}
 	if idx := pane.tabIndex(d); idx != noDocument {
-		pane.active = idx
+		pane.setActive(idx)
 	} else {
-		pane.tabs = append(pane.tabs, &paneTab{
-			doc:          d,
-			markdownView: d.markdownView,
-		})
-		pane.active = len(pane.tabs) - 1
+		pane.tabs = append(pane.tabs, newPaneTab(d))
+		pane.setActive(len(pane.tabs) - 1)
 	}
-	a.panes.focused = pane.id
+	pane.bumpTabs()
+	a.panes.setFocused(pane.id)
 	a.syncPaneViews()
 }
 
@@ -562,7 +679,7 @@ func (a *App) revealDocument(d *document) {
 func (a *App) focusActiveEditor() {
 	d := a.activeDocument()
 	if d != nil && d.editor != nil && !d.showsPreview() && !d.showsSVGPreview() {
-		d.focus.Focus()
+		d.focusEditor()
 	}
 }
 
@@ -574,16 +691,14 @@ func (a *App) attachRestoredDoc(d *document, activate bool) {
 	}
 	pane := a.focusedPane()
 	if idx := pane.tabIndex(d); idx == noDocument {
-		pane.tabs = append(pane.tabs, &paneTab{
-			doc:          d,
-			markdownView: d.markdownView,
-		})
+		pane.tabs = append(pane.tabs, newPaneTab(d))
 		if pane.active == noDocument || activate {
-			pane.active = len(pane.tabs) - 1
+			pane.setActive(len(pane.tabs) - 1)
 		}
 	} else if activate {
-		pane.active = idx
+		pane.setActive(idx)
 	}
+	pane.bumpTabs()
 	a.syncPaneViews()
 }
 
@@ -594,12 +709,13 @@ func (a *App) choosePaneTab(pane *paneNode, index int) {
 	}
 	a.closeOutline()
 	a.leaveGitView()
-	pane.active = index
-	a.panes.focused = pane.id
+	pane.setActive(index)
+	pane.bumpTabs()
+	a.panes.setFocused(pane.id)
 	a.syncPaneViews()
 	if d := pane.activeDoc(); d != nil && !d.external {
 		a.recordRecentFile(d.path)
-		a.treeRow = a.treeRowFor(d.path)
+		a.treeSelected.Set(d.path)
 	}
 }
 
@@ -611,7 +727,7 @@ func (a *App) splitFocusedPane(target *paneNode, axis splitAxis, openFinder bool
 		target = a.focusedPane()
 	}
 	a.leaveGitView()
-	a.panes.zoomed = 0
+	a.panes.setZoomed(0)
 	created := a.panes.splitLeaf(target, axis, false)
 	if created == nil {
 		return nil
@@ -654,24 +770,25 @@ func (a *App) swapPanes() {
 	cur := a.focusedPane()
 	if parent, _ := a.panes.findParent(cur.id); parent != nil {
 		parent.first, parent.second = parent.second, parent.first
+		a.panes.bumpTree()
 	}
 }
 
 func (a *App) toggleZoomPane() {
 	if !a.panes.isSplit() {
-		a.panes.zoomed = 0
+		a.panes.setZoomed(0)
 		return
 	}
 	cur := a.focusedPane()
 	if a.panes.zoomed == cur.id {
-		a.panes.zoomed = 0
+		a.panes.setZoomed(0)
 		return
 	}
-	a.panes.zoomed = cur.id
+	a.panes.setZoomed(cur.id)
 }
 
 func (a *App) equalizePanes() {
-	a.panes.zoomed = 0
+	a.panes.setZoomed(0)
 	a.panes.equalize()
 }
 
@@ -680,7 +797,7 @@ func (a *App) focusPaneDirection(dx, dy int) {
 		return
 	}
 	if a.panes.zoomed != 0 {
-		a.panes.zoomed = 0
+		a.panes.setZoomed(0)
 	}
 	next := a.panes.neighborInDirection(dx, dy)
 	if next == nil {
@@ -721,7 +838,8 @@ func (a *App) closePane(paneID uint64) {
 		docs = append(docs, tab.doc)
 	}
 	pane.tabs = nil
-	pane.active = noDocument
+	pane.setActive(noDocument)
+	pane.bumpTabs()
 	a.panes.removeLeaf(pane.id)
 	for _, d := range docs {
 		a.cleanupUnreferencedDoc(d, true)
@@ -753,7 +871,8 @@ func (a *App) closePaneTab(pane *paneNode, tabIndex int, record bool) {
 	a.closeOutline()
 	tab := pane.tabs[tabIndex]
 	pane.tabs = slices.Delete(slices.Clone(pane.tabs), tabIndex, tabIndex+1)
-	pane.active = activeAfterClose(pane.active, tabIndex, len(pane.tabs))
+	pane.setActive(activeAfterClose(pane.active, tabIndex, len(pane.tabs)))
+	pane.bumpTabs()
 	if len(pane.tabs) == 0 && a.panes.isSplit() {
 		a.panes.removeLeaf(pane.id)
 	}
@@ -774,7 +893,7 @@ func (a *App) cleanupUnreferencedDoc(d *document, record bool) {
 		return
 	}
 	a.documents = slices.Delete(slices.Clone(a.documents), index, index+1)
-	a.treeRow = noRow
+	a.treeSelected.Set("")
 	a.notifyDocumentClosed(d)
 	if d.image != nil {
 		d.image.release()
@@ -788,9 +907,14 @@ func (a *App) removeDocFromAllPanes(d *document) {
 		return
 	}
 	for _, leaf := range a.panes.leaves() {
+		changed := false
 		for idx := leaf.tabIndex(d); idx != noDocument; idx = leaf.tabIndex(d) {
 			leaf.tabs = slices.Delete(slices.Clone(leaf.tabs), idx, idx+1)
-			leaf.active = activeAfterClose(leaf.active, idx, len(leaf.tabs))
+			leaf.setActive(activeAfterClose(leaf.active, idx, len(leaf.tabs)))
+			changed = true
+		}
+		if changed {
+			leaf.bumpTabs()
 		}
 		if len(leaf.tabs) == 0 && a.panes.isSplit() {
 			a.panes.removeLeaf(leaf.id)
@@ -820,7 +944,7 @@ func (a *App) moveTabToDrop(srcPaneID uint64, d *document, dstPaneID uint64, zon
 		target = dst
 	} else {
 		axis, newFirst := dropAxis(zone)
-		a.panes.zoomed = 0
+		a.panes.setZoomed(0)
 		target = a.panes.splitLeaf(dst, axis, newFirst)
 	}
 	if target == nil {
@@ -830,7 +954,8 @@ func (a *App) moveTabToDrop(srcPaneID uint64, d *document, dstPaneID uint64, zon
 	if src != nil && src != target {
 		if idx := src.tabIndex(d); idx != noDocument {
 			src.tabs = slices.Delete(slices.Clone(src.tabs), idx, idx+1)
-			src.active = activeAfterClose(src.active, idx, len(src.tabs))
+			src.setActive(activeAfterClose(src.active, idx, len(src.tabs)))
+			src.bumpTabs()
 			if len(src.tabs) == 0 && a.panes.isSplit() {
 				a.panes.removeLeaf(src.id)
 			}
@@ -855,7 +980,7 @@ func (a *App) dropFileOnPane(relPath string, dstPaneID uint64, zone dropZone) {
 		return
 	}
 	axis, newFirst := dropAxis(zone)
-	a.panes.zoomed = 0
+	a.panes.setZoomed(0)
 	created := a.panes.splitLeaf(dst, axis, newFirst)
 	if created == nil {
 		return

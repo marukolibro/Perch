@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/locales"
@@ -15,129 +16,293 @@ import (
 type shortcutEdit struct {
 	action shortcutAction
 	keys   keyCombo
+
+	activeSig *ui.Signal[bool]
+	modsSig   *ui.Signal[ui.Modifiers]
+	keySig    *ui.Signal[string]
+	revSig    *ui.Signal[uint64]
 }
 
-func (a *App) shortcutSettingsView(c *ui.Context) {
-	if a.shortcutEdit.action.id != "" {
-		a.editShortcutView(c)
-		return
+func (e *shortcutEdit) initSignals() {
+	if e.activeSig == nil {
+		e.activeSig = ui.NewSignal(e.action.id != "")
 	}
-	colors := a.look.palette
-	for _, group := range shortcutGroups {
-		var rows []settingLine
-		for _, action := range group.actions {
-			name := strings.TrimSuffix(action.label(), "…")
-			rows = append(rows, settingLine{label: name, control: func() {
-				keys := action.binding(a.settings)
-				label := keys.label()
-				btn := ui.ButtonBase(c).Height(28).Padding(0, 10).Radius(8).Shrink(0).Center().
-					Role(ui.RoleButton).Label(locales.ChangeShortcut(name))
-				hovered := btn.Hovered()
-				switch {
-				case label == "":
-					if hovered {
-						btn.Background(a.sidebarPillFill(true))
-					} else {
-						btn.Background(a.sidebarPillFill(false).Alpha(0.5))
-					}
-				case hovered:
-					btn.Background(a.sidebarPillFill(true)).Border(1, a.activeAccent(c).Alpha(0.55))
-				default:
-					btn.Background(a.settingsRecessedBackground()).Border(1, colors.border)
-				}
-				if btn.Clicked() {
-					a.shortcutEdit = shortcutEdit{action, keys}
-				}
-				btn.Children(func() {
-					if label == "" {
-						ui.Text(c, locales.ShortcutUnassigned()).FontSize(smallFontSize - 0.5).TextColor(colors.muted)
-						return
-					}
-					ui.Text(c, label).Font("monospace").FontSize(smallFontSize).FontWeight(500).TextColor(colors.text)
-				})
-			}})
+	if e.modsSig == nil {
+		e.modsSig = ui.NewSignal(e.keys.mods)
+	}
+	if e.keySig == nil {
+		e.keySig = ui.NewSignal(e.keys.key)
+	}
+	if e.revSig == nil {
+		e.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (e *shortcutEdit) bump() {
+	e.initSignals()
+	e.revSig.Set(e.revSig.Peek() + 1)
+}
+
+func (e *shortcutEdit) start(action shortcutAction, keys keyCombo) {
+	e.initSignals()
+	e.action = action
+	e.keys = keys
+	e.modsSig.Set(keys.mods)
+	e.keySig.Set(keys.key)
+	e.activeSig.Set(action.id != "")
+	e.bump()
+}
+
+func (e *shortcutEdit) clear() {
+	e.initSignals()
+	e.action = shortcutAction{}
+	e.keys = keyCombo{}
+	e.modsSig.Set(0)
+	e.keySig.Set("")
+	e.activeSig.Set(false)
+	e.bump()
+}
+
+func (e *shortcutEdit) setKeys(keys keyCombo) {
+	e.initSignals()
+	e.keys = keys
+	e.modsSig.Set(keys.mods)
+	e.keySig.Set(keys.key)
+	e.bump()
+}
+
+func (a *App) shortcutSettingsView() {
+	ui.DynamicOn(a.shortcutEdit.activeSig.Get, func(editing bool) {
+		if editing {
+			a.editShortcutView()
+			return
 		}
-		a.settingsGroup(c, group.title(), rows...)
-	}
+		for _, group := range shortcutGroups {
+			var rows []settingLine
+			for _, action := range group.actions {
+				act := action
+				name := strings.TrimSuffix(act.label(), "…")
+				rows = append(rows, settingLine{label: name, control: func() {
+					labelFn := func() string { return act.binding(a.settingsSig.Get()).label() }
+					btn := ui.ButtonBase().Role(ui.RoleButton).Label(locales.ChangeShortcut(name)).
+						Style(
+							s.Height(28),
+							s.Padding(0, 10),
+							s.Radius(8),
+							s.NoShrink(true),
+							s.Align(s.Center),
+							s.Justify(s.Center),
+							s.Dynamic(func() s.Attr {
+								if labelFn() == "" {
+									return s.Of(s.Background(a.sidebarPillFill(false).Alpha(0.5)))
+								}
+								return s.Of(
+									s.Background(a.settingsRecessedBackground()),
+									s.BorderWidth(1),
+									s.BorderColor(a.currentPalette().border),
+								)
+							}),
+							s.Dynamic(func() s.Attr {
+								if labelFn() == "" {
+									return s.Hover(s.Background(a.sidebarPillFill(true)))
+								}
+								return s.Hover(
+									s.Background(a.sidebarPillFill(true)),
+									s.BorderWidth(1),
+									s.BorderColor(a.activeAccent().Alpha(0.55)),
+								)
+							}),
+						).
+						OnClick(func() {
+							a.shortcutEdit.start(act, act.binding(a.settings))
+						})
+					btn.Children(func() {
+						ui.Text(func() string {
+							if l := labelFn(); l != "" {
+								return l
+							}
+							return locales.ShortcutUnassigned()
+						}).Style(
+							s.Font(func() string {
+								if labelFn() == "" {
+									return ""
+								}
+								return "monospace"
+							}),
+							s.FontSize(func() float32 {
+								if labelFn() == "" {
+									return smallFontSize - 0.5
+								}
+								return smallFontSize
+							}),
+							s.FontWeight(func() s.Weight {
+								if labelFn() == "" {
+									return 400
+								}
+								return 500
+							}),
+							s.TextColor(func() s.Color {
+								colors := a.currentPalette()
+								if labelFn() == "" {
+									return colors.muted
+								}
+								return colors.text
+							}),
+						)
+					})
+				}})
+			}
+			a.settingsGroup(group.title(), rows...)
+		}
+	})
 }
 
-func (a *App) editShortcutView(c *ui.Context) {
-	colors := a.look.palette
-	accent := a.activeAccent(c)
+func (a *App) editShortcutView() {
 	edit := &a.shortcutEdit
+	ui.Watch(edit.keySig.Get, func(key string, _ string) {
+		edit.keys.key = key
+		edit.bump()
+	})
+	issueFn := func() string {
+		edit.revSig.Get()
+		cfg := a.settingsSig.Get()
+		cur := keyCombo{mods: edit.modsSig.Get(), key: edit.keySig.Get()}
+		if !cur.valid() {
+			return locales.ShortcutNeedsModifier()
+		}
+		if owner := shortcutConflict(cfg, edit.action, cur, mygo.App.Menu()); owner != "" {
+			return locales.ShortcutConflict(strings.TrimSuffix(owner, "…"))
+		}
+		return ""
+	}
 	title := strings.TrimSuffix(edit.action.label(), "…")
-	a.settingsGroup(c, title,
+	a.settingsGroup(title,
 		settingLine{label: locales.ShortcutModifiers(), control: func() {
-			ui.Row(c).Gap(6).Wrap().Children(func() {
+			ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 				for _, m := range shortcutModifiers {
-					on := edit.keys.mods&m.mod != 0
-					pill := ui.ButtonBase(c).Height(28).Padding(0, 11).Radius(8).Shrink(0).Center().
-						Role(ui.RoleButton).Label(m.name)
-					switch {
-					case on:
-						pill.Background(accent.Alpha(0.16)).Border(1, accent.Alpha(0.55))
-					case pill.Hovered():
-						pill.Background(a.sidebarPillFill(true)).Border(1, colors.border)
-					default:
-						pill.Background(a.sidebarPillFill(false)).Border(1, colors.border.Alpha(0.7))
-					}
-					if pill.Clicked() {
-						on = !on
-						if on {
-							edit.keys.mods |= m.mod
-						} else {
-							edit.keys.mods &^= m.mod
-						}
-					}
-					tint, weight := colors.muted, 500
-					if on {
-						tint, weight = accent, 600
-					} else if pill.Hovered() {
-						tint = colors.text
-					}
-					pill.Children(func() {
-						ui.Text(c, m.name).FontSize(smallFontSize).FontWeight(weight).TextColor(tint)
-					})
+					mod := m
+					onFn := func() bool { return edit.modsSig.Get()&mod.mod != 0 }
+					ui.ButtonBase().Role(ui.RoleButton).Label(mod.name).
+						Style(
+							s.Height(28),
+							s.Padding(0, 11),
+							s.Radius(8),
+							s.NoShrink(true),
+							s.Align(s.Center),
+							s.Justify(s.Center),
+							s.Dynamic(func() s.Attr {
+								colors := a.currentPalette()
+								accent := a.activeAccent()
+								if onFn() {
+									return s.Of(
+										s.Background(accent.Alpha(0.16)),
+										s.BorderWidth(1),
+										s.BorderColor(accent.Alpha(0.55)),
+									)
+								}
+								return s.Of(
+									s.Background(a.sidebarPillFill(false)),
+									s.BorderWidth(1),
+									s.BorderColor(colors.border.Alpha(0.7)),
+								)
+							}),
+							s.Dynamic(func() s.Attr {
+								accent := a.activeAccent()
+								if onFn() {
+									return s.Hover(
+										s.Background(accent.Alpha(0.16)),
+										s.BorderWidth(1),
+										s.BorderColor(accent.Alpha(0.55)),
+									)
+								}
+								return s.Hover(
+									s.Background(a.sidebarPillFill(true)),
+									s.BorderWidth(1),
+									s.BorderColor(a.currentPalette().border),
+								)
+							}),
+						).
+						OnClick(func() {
+							mods := edit.modsSig.Peek()
+							if mods&mod.mod != 0 {
+								mods &^= mod.mod
+							} else {
+								mods |= mod.mod
+							}
+							edit.keys.mods = mods
+							edit.modsSig.Set(mods)
+							edit.bump()
+						}).
+						Children(func() {
+							ui.Text(mod.name).Style(
+								s.FontSize(smallFontSize),
+								s.FontWeight(func() s.Weight {
+									if onFn() {
+										return 600
+									}
+									return 500
+								}),
+								s.TextColor(func() s.Color {
+									if onFn() {
+										return a.activeAccent()
+									}
+									return a.currentPalette().muted
+								}),
+							)
+						})
 				}
 			})
 		}},
 		settingLine{label: locales.ShortcutKey(), control: func() {
-			ui.Combobox(c, &edit.keys.key, shortcutKeyNames).Width(148).Label(locales.ChooseShortcutKey())
+			ui.Combobox(edit.keySig, shortcutKeyNames).Style(s.Width(148)).Label(locales.ChooseShortcutKey())
 		}},
 	)
-	if slices.ContainsFunc(numberedTabKeys[:recentNumbered], func(action shortcutAction) bool { return action.id == edit.action.id }) {
-		ui.Text(c, locales.ShortcutRecentHint()).FontSize(smallFontSize).TextColor(colors.muted).Padding(0, 4)
-	}
-	issue := ""
-	if !edit.keys.valid() {
-		issue = locales.ShortcutNeedsModifier()
-	} else if owner := shortcutConflict(a.settings, edit.action, edit.keys, mygo.App.Menu()); owner != "" {
-		issue = locales.ShortcutConflict(strings.TrimSuffix(owner, "…"))
-	}
-	if issue != "" {
-		ui.Row(c).FillWidth().Padding(10, 14).Gap(8).AlignItems(ui.Center).Radius(radiusControl).
-			Background(colors.warning.Alpha(0.12)).Border(1, colors.warning.Alpha(0.35)).Children(func() {
-			chromeIconView(c, symWarning, 14, colors.warning)
-			ui.Text(c, issue).FontSize(smallFontSize).TextColor(colors.warning)
+	ui.Show(func() bool {
+		edit.revSig.Get()
+		return slices.ContainsFunc(numberedTabKeys[:recentNumbered], func(action shortcutAction) bool { return action.id == edit.action.id })
+	}, func() {
+		ui.Text(locales.ShortcutRecentHint()).Style(
+			s.FontSize(smallFontSize),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.Padding(0, 4),
+		)
+	})
+	ui.Show(func() bool { return issueFn() != "" }, func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Padding(10, 14),
+			s.Gap(8),
+			s.Align(s.Center),
+			s.Radius(radiusControl),
+			s.Background(func() s.Color { return a.currentPalette().warning.Alpha(0.12) }),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color { return a.currentPalette().warning.Alpha(0.35) }),
+		).Children(func() {
+			chromeIconBound(symWarning, 14, func() s.Color { return a.currentPalette().warning })
+			ui.Text(issueFn).Style(
+				s.FontSize(smallFontSize),
+				s.TextColor(func() s.Color { return a.currentPalette().warning }),
+			)
 		})
-	}
-	ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		if a.settingsGhostButton(c, locales.ShortcutDefault()).Clicked() {
-			edit.keys = edit.action.defaults
-		}
-		if a.settingsGhostButton(c, locales.ShortcutClear()).Clicked() {
-			edit.keys = keyCombo{}
-		}
-		ui.Spacer(c)
-		if a.glassActionButton(c, locales.Cancel()).Clicked() {
-			a.shortcutEdit = shortcutEdit{}
-			return
-		}
-		saveBtn := a.glassTintButton(c, locales.Save()).Disabled(issue != "")
-		if saveBtn.Clicked() && issue == "" {
-			a.saveShortcut(edit.action, edit.keys)
-			a.shortcutEdit = shortcutEdit{}
-		}
+	})
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.settingsGhostButton(locales.ShortcutDefault(), func() {
+			edit.setKeys(edit.action.defaults)
+		})
+		a.settingsGhostButton(locales.ShortcutClear(), func() {
+			edit.setKeys(keyCombo{})
+		})
+		ui.Spacer()
+		a.glassActionButton(locales.Cancel(), func() {
+			a.shortcutEdit.clear()
+		})
+		a.glassTintButton(locales.Save(), func() {
+			if issueFn() == "" {
+				cur := keyCombo{mods: edit.modsSig.Peek(), key: edit.keySig.Peek()}
+				a.saveShortcut(edit.action, cur)
+				a.shortcutEdit.clear()
+			}
+		}).Disabled(func() bool { return issueFn() != "" })
 	})
 }
 

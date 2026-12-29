@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -131,13 +132,29 @@ type updaterController struct {
 	onChange      func()
 	bgStarted     bool
 	stopBG        chan struct{}
+	revSig        *ui.Signal[uint64]
 }
 
 func newUpdaterController(backend *updaterBackend) *updaterController {
 	return &updaterController{
 		backend: backend,
 		prefs:   defaultUpdaterPrefs(),
+		revSig:  ui.NewSignal[uint64](0),
 	}
+}
+
+func (u *updaterController) initSignals() {
+	if u.revSig == nil {
+		u.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (u *updaterController) bump() {
+	if u == nil {
+		return
+	}
+	u.initSignals()
+	u.revSig.Set(u.revSig.Peek() + 1)
 }
 
 func (u *updaterController) configure(prefsFile string, onChange func()) {
@@ -433,6 +450,7 @@ func (u *updaterController) skipAvailable() {
 	prefsFile := u.prefsFile
 	u.mu.Unlock()
 	saveUpdaterPrefs(prefsFile, prefs)
+	u.bump()
 	u.notify()
 }
 
@@ -453,6 +471,7 @@ func (u *updaterController) setAutomaticChecks(on bool) {
 	prefsFile := u.prefsFile
 	u.mu.Unlock()
 	saveUpdaterPrefs(prefsFile, prefs)
+	u.bump()
 	u.notify()
 }
 
@@ -466,6 +485,7 @@ func (u *updaterController) setAutomaticDownloads(on bool) {
 	prefsFile := u.prefsFile
 	u.mu.Unlock()
 	saveUpdaterPrefs(prefsFile, prefs)
+	u.bump()
 	u.notify()
 }
 
@@ -604,160 +624,223 @@ func formatMegabytes(bytes int64) string {
 
 // updateAvailableDot paints a subtle accent badge on the Settings gear when a
 // signed release is waiting to be installed or relaunched.
-func (a *App) updateAvailableDot(c *ui.Context) {
-	if a.updaterAvailableVersion() == "" {
-		return
-	}
-	ui.Box(c).Absolute().Top(3).Right(3).Size(6, 6).Radius(3).Background(a.activeAccent(c)).PassThrough()
+func (a *App) updateAvailableDot() {
+	ui.Show(func() bool {
+		a.updaterRevSig.Get()
+		if a.updater == nil {
+			return false
+		}
+		a.updater.initSignals()
+		a.updater.revSig.Get()
+		return a.updaterAvailableVersion() != ""
+	}, func() {
+		ui.Box().Style(
+			s.Position(s.Absolute),
+			s.Top(3),
+			s.Right(3),
+			s.Width(6),
+			s.Height(6),
+			s.Radius(3),
+			s.Background(a.activeAccent),
+		).PassThrough(true)
+	})
 }
 
 // updatesSettingsView renders Perch's native Liquid Glass software update
 // experience inline inside Settings — replacing the legacy external dialog.
-func (a *App) updatesSettingsView(c *ui.Context) {
-	u := a.updater
-	snap := u.snapshot()
+func (a *App) updatesSettingsView() {
+	type updaterViewState struct {
+		u    *updaterController
+		snap updaterSnapshot
+	}
+	ui.DynamicOn(func() updaterViewState {
+		a.updaterRevSig.Get()
+		u := a.updater
+		if u != nil {
+			u.initSignals()
+			u.revSig.Get()
+		}
+		return updaterViewState{u: u, snap: u.snapshot()}
+	}, func(st updaterViewState) {
+		u, snap := st.u, st.snap
+		a.updaterHeroCard(u, snap)
+		if u != nil {
+			autoCheckSig := ui.NewSignal(snap.automaticChecks)
+			autoDownloadSig := ui.NewSignal(snap.automaticDownloads)
+			ui.Watch(autoCheckSig.Get, func(on bool, _ bool) {
+				if on != snap.automaticChecks {
+					u.setAutomaticChecks(on)
+				}
+			})
+			ui.Watch(autoDownloadSig.Get, func(on bool, _ bool) {
+				if on != snap.automaticDownloads {
+					u.setAutomaticDownloads(on)
+				}
+			})
+			a.settingsGroup("",
+				settingLine{
+					label:  locales.SettingAutoCheckUpdates(),
+					detail: locales.SettingAutoCheckDetail(),
+					control: func() {
+						ui.Switch(autoCheckSig, locales.SettingAutoCheckUpdates())
+					},
+				},
+				settingLine{
+					label:  locales.SettingAutoDownloadUpdates(),
+					detail: locales.SettingAutoDownloadDetail(),
+					control: func() {
+						ui.Switch(autoDownloadSig, locales.SettingAutoDownloadUpdates())
+					},
+				},
+			)
+		}
+	})
 
-	a.updaterHeroCard(c, u, snap)
-
-	if u != nil {
-		a.settingsGroup(c, "",
+	ui.DynamicOn(func() string {
+		a.cliCheckedSig.Get()
+		return a.cliPathSig.Get()
+	}, func(cliPath string) {
+		cliInstalled := cliPath != ""
+		cliDetail := locales.SettingCLIDetail()
+		cliAction := locales.CliActionInstall()
+		if cliInstalled {
+			cliDetail = locales.SettingCLIInstalledDetail(cliPath)
+			cliAction = locales.CliActionUninstall()
+		}
+		cliBusyFn := func() bool {
+			return a.desktop != nil && a.desktop.cliBusy
+		}
+		a.settingsGroup("",
 			settingLine{
-				label:  locales.SettingAutoCheckUpdates(),
-				detail: locales.SettingAutoCheckDetail(),
+				label:  locales.SettingCLILabel(),
+				detail: cliDetail,
 				control: func() {
-					on := snap.automaticChecks
-					ui.Switch(c, &on).Label(locales.SettingAutoCheckUpdates())
-					if on != snap.automaticChecks {
-						u.setAutomaticChecks(on)
-					}
+					a.settingsGhostButton(cliAction, func() {
+						if a.desktop != nil && !cliBusyFn() {
+							a.desktop.toggleCLIInstall(a, cliInstalled)
+						}
+					}).Disabled(func() bool {
+						return a.desktop == nil || cliBusyFn()
+					})
 				},
 			},
 			settingLine{
-				label:  locales.SettingAutoDownloadUpdates(),
-				detail: locales.SettingAutoDownloadDetail(),
+				label:  locales.UpdateSourceLabel(),
+				detail: locales.UpdateSourceDetail(),
 				control: func() {
-					on := snap.automaticDownloads
-					ui.Switch(c, &on).Label(locales.SettingAutoDownloadUpdates())
-					if on != snap.automaticDownloads {
-						u.setAutomaticDownloads(on)
-					}
+					a.settingsGhostButton(locales.UpdateViewReleases(), func() {
+						ui.Current().OpenURL(perchReleasesURL)
+					})
 				},
 			},
 		)
-	}
-
-	cliDetail := locales.SettingCLIDetail()
-	cliAction := locales.CliActionInstall()
-	cliInstalled := a.cliPath != ""
-	if cliInstalled {
-		cliDetail = locales.SettingCLIInstalledDetail(a.cliPath)
-		cliAction = locales.CliActionUninstall()
-	}
-	cliBusy := a.desktop != nil && a.desktop.cliBusy
-
-	a.settingsGroup(c, "",
-		settingLine{
-			label:  locales.SettingCLILabel(),
-			detail: cliDetail,
-			control: func() {
-				btn := a.settingsGhostButton(c, cliAction).Disabled(a.desktop == nil || cliBusy)
-				if btn.Clicked() && a.desktop != nil && !cliBusy {
-					a.desktop.toggleCLIInstall(a, cliInstalled)
-				}
-			},
-		},
-		settingLine{
-			label:  locales.UpdateSourceLabel(),
-			detail: locales.UpdateSourceDetail(),
-			control: func() {
-				btn := a.settingsGhostButton(c, locales.UpdateViewReleases())
-				if btn.Clicked() {
-					c.OpenURL(perchReleasesURL)
-				}
-			},
-		},
-	)
+	})
 }
 
-func (a *App) updaterHeroCard(c *ui.Context, u *updaterController, snap updaterSnapshot) {
-	colors := a.look.palette
-	accent := a.activeAccent(c)
-	emerald := colors.added
-	if emerald.A == 0 {
-		emerald = ui.Hex("#129b58")
+func (a *App) updaterHeroCard(u *updaterController, snap updaterSnapshot) {
+	emeraldFn := func() s.Color {
+		if emerald := a.currentPalette().added; emerald.A != 0 {
+			return emerald
+		}
+		return s.Hex("#129b58")
 	}
 
-	card := a.settingsCardElement(c)
+	card := a.settingsCardElement()
 	switch snap.phase {
 	case updaterAvailable, updaterDownloading, updaterInstalling:
-		card.Border(1, accent.Alpha(0.36))
+		card.Style(s.BorderWidth(1), s.BorderColor(func() s.Color { return a.activeAccent().Alpha(0.36) }))
 	case updaterReady:
-		card.Border(1, emerald.Alpha(0.42))
+		card.Style(s.BorderWidth(1), s.BorderColor(func() s.Color { return emeraldFn().Alpha(0.42) }))
 	case updaterError:
-		card.Border(1, colors.warning.Alpha(0.40))
+		card.Style(s.BorderWidth(1), s.BorderColor(func() s.Color { return a.currentPalette().warning.Alpha(0.40) }))
 	}
 
 	card.Children(func() {
-		ui.Row(c).FillWidth().Padding(18, 18, 16, 18).Gap(16).AlignItems(ui.Center).Children(func() {
-			a.updaterHeroIcon(c, snap, accent, emerald)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-				a.updaterHeroHeadline(c, snap, accent, emerald)
-				a.updaterHeroSubtitle(c, snap)
+		ui.Row().Style(s.Width(s.Fill), s.Padding(18, 18, 16, 18), s.Gap(16), s.Align(s.Center)).Children(func() {
+			a.updaterHeroIcon(snap, emeraldFn)
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				a.updaterHeroHeadline(snap, emeraldFn)
+				a.updaterHeroSubtitle(snap)
 			})
-			a.updaterHeroAction(c, u, snap)
+			a.updaterHeroAction(u, snap)
 		})
 
 		if snap.phase == updaterDownloading || snap.phase == updaterInstalling {
-			a.settingsInsetDivider(c)
-			a.updaterProgressSection(c, snap, accent)
+			a.settingsInsetDivider()
+			a.updaterProgressSection(snap)
 		}
 
 		if (snap.phase == updaterAvailable || snap.phase == updaterReady) && snap.notes != "" {
-			a.settingsInsetDivider(c)
-			a.updaterReleaseNotesSection(c, u, snap)
+			a.settingsInsetDivider()
+			a.updaterReleaseNotesSection(u, snap)
 		} else if snap.phase == updaterAvailable && u != nil {
-			a.settingsInsetDivider(c)
-			ui.Row(c).FillWidth().Padding(10, 18, 12, 18).AlignItems(ui.Center).Children(func() {
-				ui.Spacer(c)
-				if a.settingsGhostButton(c, locales.UpdateSkipVersion()).Clicked() {
+			a.settingsInsetDivider()
+			ui.Row().Style(s.Width(s.Fill), s.Padding(10, 18, 12, 18), s.Align(s.Center)).Children(func() {
+				ui.Spacer()
+				a.settingsGhostButton(locales.UpdateSkipVersion(), func() {
 					u.skipAvailable()
-				}
+				})
 			})
 		}
 	})
 }
 
-func (a *App) updaterHeroIcon(c *ui.Context, snap updaterSnapshot, accent ui.Color, emerald ui.Color) {
-	colors := a.look.palette
-	wrap := ui.Box(c).Size(updaterHeroIconSize, updaterHeroIconSize).Shrink(0)
+func (a *App) updaterHeroIcon(snap updaterSnapshot, emeraldFn func() s.Color) {
+	wrap := ui.Box().Style(s.Width(updaterHeroIconSize), s.Height(updaterHeroIconSize), s.NoShrink(true))
 	wrap.Children(func() {
-		shadow := ui.RGBA(15, 23, 42, 0.22)
-		if a.look.theme.Dark {
-			shadow = ui.RGBA(0, 0, 0, 0.45)
-		}
-		iconWrap := ui.Box(c).Fill().Center().Radius(12).Shadow(0, 4, 12, 0, shadow)
+		iconWrap := ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(12),
+			s.Shadow(func() s.BoxShadow {
+				if a.currentLook().theme.Dark {
+					return s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}
+				}
+				return s.BoxShadow{X: 0, Y: 4, Blur: 12, Spread: 0, Color: s.RGBA(15, 23, 42, 0.22)}
+			}),
+		)
 		iconWrap.Children(func() {
-			appIconView(c, updaterHeroIconSize)
+			appIconView(updaterHeroIconSize)
 		})
 
 		switch snap.phase {
 		case updaterUpToDate, updaterReady:
-			badge := ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(19, 19).Radius(9.5).Center().
-				Background(emerald).Border(2, a.settingsCardBackground())
+			badge := ui.Box().Style(
+				s.Position(s.Absolute), s.Right(-3), s.Bottom(-3),
+				s.Width(19), s.Height(19), s.Radius(9.5),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(emeraldFn),
+				s.BorderWidth(2),
+				s.BorderColor(a.settingsCardBackground),
+			)
 			badge.Children(func() {
-				chromeIconView(c, symCheck, 10.5, ui.Hex("#ffffff"))
+				chromeIconView(symCheck, 10.5, s.Hex("#ffffff"))
 			})
 		case updaterAvailable:
-			badge := ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(19, 19).Radius(9.5).Center().
-				Background(accent).Border(2, a.settingsCardBackground())
+			badge := ui.Box().Style(
+				s.Position(s.Absolute), s.Right(-3), s.Bottom(-3),
+				s.Width(19), s.Height(19), s.Radius(9.5),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(a.activeAccent),
+				s.BorderWidth(2),
+				s.BorderColor(a.settingsCardBackground),
+			)
 			badge.Children(func() {
-				chromeIconView(c, symDownload, 10.5, colors.accentText)
+				chromeIconBound(symDownload, 10.5, func() s.Color { return a.currentPalette().accentText })
 			})
 		case updaterError:
-			badge := ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(19, 19).Radius(9.5).Center().
-				Background(colors.warning).Border(2, a.settingsCardBackground())
+			badge := ui.Box().Style(
+				s.Position(s.Absolute), s.Right(-3), s.Bottom(-3),
+				s.Width(19), s.Height(19), s.Radius(9.5),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(func() s.Color { return a.currentPalette().warning }),
+				s.BorderWidth(2),
+				s.BorderColor(a.settingsCardBackground),
+			)
 			badge.Children(func() {
-				chromeIconView(c, symWarning, 10.5, ui.Hex("#ffffff"))
+				chromeIconView(symWarning, 10.5, s.Hex("#ffffff"))
 			})
 		}
 	})
@@ -778,11 +861,10 @@ func friendlyUpdaterError(err error) string {
 	return msg
 }
 
-func (a *App) updaterHeroHeadline(c *ui.Context, snap updaterSnapshot, accent ui.Color, emerald ui.Color) {
-	colors := a.look.palette
+func (a *App) updaterHeroHeadline(snap updaterSnapshot, emeraldFn func() s.Color) {
 	title := formatVersionLabel(snap.version)
 	badgeText := ""
-	badgeColor := colors.muted
+	badgeColorFn := func() s.Color { return a.currentPalette().muted }
 
 	switch snap.phase {
 	case updaterChecking:
@@ -790,7 +872,7 @@ func (a *App) updaterHeroHeadline(c *ui.Context, snap updaterSnapshot, accent ui
 	case updaterUpToDate:
 		title = locales.UpdateUpToDateTitle()
 		badgeText = locales.UpdateUpToDateBadge()
-		badgeColor = emerald
+		badgeColorFn = emeraldFn
 	case updaterAvailable:
 		ver := formatVersionTag(snap.availableVersion)
 		title = locales.UpdateAvailableTitle(ver)
@@ -801,7 +883,7 @@ func (a *App) updaterHeroHeadline(c *ui.Context, snap updaterSnapshot, accent ui
 	case updaterReady:
 		title = locales.UpdateReadyTitle(formatVersionTag(snap.availableVersion))
 		badgeText = locales.UpdateReadyBadge()
-		badgeColor = emerald
+		badgeColorFn = emeraldFn
 	case updaterError:
 		if snap.installFailed {
 			title = locales.UpdateInstallErrorTitle()
@@ -816,21 +898,20 @@ func (a *App) updaterHeroHeadline(c *ui.Context, snap updaterSnapshot, accent ui
 		}
 	}
 
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		if snap.phase == updaterChecking || snap.phase == updaterInstalling {
-			ui.Spinner(c).Size(14, 14).Shrink(0)
+			ui.Spinner().Style(s.Width(14), s.Height(14), s.NoShrink(true))
 		}
-		ui.Text(c, title).FontSize(15).FontWeight(600).LetterSpacing(-0.15)
+		ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.LetterSpacing(-0.15))
 		if badgeText != "" {
-			a.statusPill(c, badgeText, badgeColor)
+			a.statusPill(badgeText, badgeColorFn)
 		}
 	})
 }
 
-func (a *App) updaterHeroSubtitle(c *ui.Context, snap updaterSnapshot) {
-	colors := a.look.palette
+func (a *App) updaterHeroSubtitle(snap updaterSnapshot) {
 	detail := ""
-	detailColor := colors.muted
+	isWarning := false
 
 	switch snap.phase {
 	case updaterChecking:
@@ -875,56 +956,66 @@ func (a *App) updaterHeroSubtitle(c *ui.Context, snap updaterSnapshot) {
 		detail = locales.UpdateReadyDetail()
 	case updaterError:
 		detail = snap.errMsg
-		detailColor = colors.warning
+		isWarning = true
 	case updaterUnavailable:
 		detail = locales.UpdateDevDetail()
 	}
 
 	if detail != "" {
-		ui.Text(c, detail).FontSize(smallFontSize - 0.5).TextColor(detailColor)
+		ui.Text(detail).Style(s.FontSize(smallFontSize-0.5), s.TextColor(func() s.Color {
+			colors := a.currentPalette()
+			if isWarning {
+				return colors.warning
+			}
+			return colors.muted
+		}))
 	}
 }
 
-func (a *App) updaterHeroAction(c *ui.Context, u *updaterController, snap updaterSnapshot) {
+func (a *App) updaterHeroAction(u *updaterController, snap updaterSnapshot) {
 	canCheck := u != nil && u.backend != nil && u.backend.check != nil
 	switch snap.phase {
 	case updaterChecking, updaterDownloading:
-		btn := a.glassActionButton(c, locales.Cancel())
-		if btn.Clicked() && u != nil {
-			u.cancelActive()
-		}
+		a.glassActionButton(locales.Cancel(), func() {
+			if u != nil {
+				u.cancelActive()
+			}
+		})
 	case updaterInstalling:
 		// Non-cancellable atomic verification/replacement step.
 	case updaterAvailable:
-		btn := a.glassTintButton(c, locales.UpdateInstallNow())
-		if btn.Clicked() && u != nil {
-			u.downloadAndInstall()
-		}
+		a.glassTintButton(locales.UpdateInstallNow(), func() {
+			if u != nil {
+				u.downloadAndInstall()
+			}
+		})
 	case updaterReady:
-		btn := a.glassTintButton(c, locales.UpdateRelaunchNow())
-		if btn.Clicked() && u != nil {
-			u.relaunch()
-		}
+		a.glassTintButton(locales.UpdateRelaunchNow(), func() {
+			if u != nil {
+				u.relaunch()
+			}
+		})
 	case updaterError:
-		btn := a.glassTintButton(c, locales.UpdateRetry())
-		if btn.Clicked() && u != nil {
+		a.glassTintButton(locales.UpdateRetry(), func() {
+			if u == nil {
+				return
+			}
 			if snap.installFailed && snap.availableVersion != "" {
 				u.downloadAndInstall()
 			} else {
 				u.checkManual()
 			}
-		}
+		})
 	default:
-		btn := a.glassActionButton(c, locales.CheckForUpdates())
-		btn.Disabled(!canCheck)
-		if canCheck && btn.Clicked() {
-			u.checkManual()
-		}
+		a.glassActionButton(locales.CheckForUpdates(), func() {
+			if canCheck {
+				u.checkManual()
+			}
+		}).Disabled(!canCheck)
 	}
 }
 
-func (a *App) updaterProgressSection(c *ui.Context, snap updaterSnapshot, accent ui.Color) {
-	colors := a.look.palette
+func (a *App) updaterProgressSection(snap updaterSnapshot) {
 	pct := float32(0)
 	if snap.phase == updaterInstalling {
 		pct = 100
@@ -932,56 +1023,78 @@ func (a *App) updaterProgressSection(c *ui.Context, snap updaterSnapshot, accent
 		pct = min(100, max(2, float32(snap.downloaded)*100/float32(snap.total)))
 	}
 
-	ui.Column(c).FillWidth().Padding(12, 18, 16, 18).Gap(8).Children(func() {
-		track := ui.Box(c).FillWidth().Height(6).Radius(3).Background(a.sidebarPillFill(false)).Clip()
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12, 18, 16, 18), s.Gap(8)).Children(func() {
+		track := ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(6),
+			s.Radius(3),
+			s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+			s.Overflow(s.Clip),
+		)
 		track.Children(func() {
 			if pct > 0 {
-				ui.Box(c).FillHeight().WidthPercent(pct).Radius(3).Background(accent)
+				ui.Box().Style(s.Height(s.Fill), s.Width(s.Percent(pct)), s.Radius(3), s.Background(a.activeAccent))
 			} else {
-				ui.Box(c).FillHeight().WidthPercent(28).Radius(3).Background(accent.Alpha(0.72))
+				ui.Box().Style(s.Height(s.Fill), s.Width(s.Percent(28)), s.Radius(3), s.Background(func() s.Color { return a.activeAccent().Alpha(0.72) }))
 			}
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			left := locales.UpdateInstallingDetail()
 			if snap.phase == updaterDownloading {
 				left = locales.UpdateSourceDetail()
 			}
-			ui.Text(c, left).FontSize(smallFontSize - 1).TextColor(colors.muted)
-			ui.Spacer(c)
+			ui.Text(left).Style(s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+			ui.Spacer()
 			if snap.total > 0 {
 				right := fmt.Sprintf("%s / %s", formatMegabytes(snap.downloaded), formatMegabytes(snap.total))
-				ui.Text(c, right).Font("monospace").FontSize(smallFontSize - 1).TextColor(colors.muted)
+				ui.Text(right).Style(s.Font("monospace"), s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 			}
 		})
 	})
 }
 
-func (a *App) updaterReleaseNotesSection(c *ui.Context, u *updaterController, snap updaterSnapshot) {
-	colors := a.look.palette
-	ui.Column(c).FillWidth().Padding(12, 18, 16, 18).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.UpdateReleaseNotes()).FontSize(smallFontSize).FontWeight(600).TextColor(colors.muted)
-			ui.Spacer(c)
+func (a *App) updaterReleaseNotesSection(u *updaterController, snap updaterSnapshot) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12, 18, 16, 18), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.UpdateReleaseNotes()).Style(
+				s.FontSize(smallFontSize),
+				s.FontWeight(600),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
+			ui.Spacer()
 			if snap.phase == updaterAvailable && u != nil {
-				if a.settingsGhostButton(c, locales.UpdateSkipVersion()).Clicked() {
+				a.settingsGhostButton(locales.UpdateSkipVersion(), func() {
 					u.skipAvailable()
-				}
+				})
 			}
 		})
-		well := ui.Box(c).FillWidth().Radius(radiusControl).Background(a.settingsRecessedBackground()).
-			Border(1, colors.border.Alpha(0.75)).Clip()
+		well := ui.Box().Style(
+			s.Width(s.Fill),
+			s.Radius(radiusControl),
+			s.Background(a.settingsRecessedBackground),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.75) }),
+			s.Overflow(s.Clip),
+		)
 		well.Children(func() {
-			ui.Scroll(c).FillWidth().MaxHeight(152).Children(func() {
-				ui.Box(c).FillWidth().Padding(10, 12).Children(func() {
-					markdown.View(c, snap.notes, a.hoverOptions()).FillWidth()
+			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(152)).Children(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Padding(10, 12)).Children(func() {
+					ui.DynamicOn(a.hoverOptions, func(opts *markdown.Options) {
+						markdown.View(snap.notes, opts).Style(s.Width(s.Fill))
+					})
 				})
 			})
 		})
 	})
 }
 
-func (a *App) statusPill(c *ui.Context, label string, tone ui.Color) {
-	ui.Box(c).Padding(2, 8).Radius(radiusPill).Background(tone.Alpha(0.14)).Shrink(0).Children(func() {
-		ui.Text(c, label).FontSize(smallFontSize - 1).FontWeight(600).TextColor(tone).MaxLines(1)
+func (a *App) statusPill(label string, toneFn func() s.Color) {
+	ui.Box().Style(
+		s.Padding(2, 8),
+		s.Radius(radiusPill),
+		s.Background(func() s.Color { return toneFn().Alpha(0.14) }),
+		s.NoShrink(true),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(smallFontSize-1), s.FontWeight(600), s.TextColor(toneFn), s.MaxLines(1))
 	})
 }

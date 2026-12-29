@@ -162,11 +162,12 @@ func TestBreadcrumbKeepsFileAndControlsVisible(t *testing.T) {
 	a.openFile("docs/guide.md")
 	d := a.activeDocument()
 	d.editor.GoTo(editor.Pos{Line: 4})
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		a.look = a.lookFor(c.Theme())
 		c.SetTheme(a.look.theme)
-		a.syncBreadcrumb(c, d)
-		a.pathBarView(c, d)
+		a.syncBreadcrumb(d)
+		a.pathBarView(d)
 	}, width, height)
 	fileBefore, fileOK := tester.Find("guide.md")
 	tocBefore, tocOK := tester.Find(locales.TableOfContents())
@@ -181,7 +182,7 @@ func TestBreadcrumbKeepsFileAndControlsVisible(t *testing.T) {
 		t.Errorf("adding symbols moved or shrank the TOC control: %v to %v", tocBefore, tocAfter)
 	}
 	narrow, narrowOK := tester.AccessByRole(ui.RoleButton, inner)
-	tester.SetSize(900, height)
+	tester.Resize(900, height)
 	wide, wideOK := tester.AccessByRole(ui.RoleButton, inner)
 	if !narrowOK || !wideOK || narrow.Bounds.W >= wide.Bounds.W {
 		t.Errorf("symbol did not shrink: narrow %v, wide %v", narrow.Bounds, wide.Bounds)

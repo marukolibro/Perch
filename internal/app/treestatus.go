@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/review"
@@ -92,6 +93,7 @@ func (a *App) stopTreeStatus() {
 		a.status.cancel()
 	}
 	a.status = treeStatus{}
+	a.bumpGitStatus()
 }
 
 // scheduleTreeStatus reads the status again once a burst of writes has passed.
@@ -137,10 +139,12 @@ func (a *App) treeStatusRead(ctx context.Context, kinds map[string]review.Kind, 
 	switch {
 	case errors.Is(err, review.ErrNotRepository) || errors.Is(err, exec.ErrNotFound):
 		s.kinds, s.dirs = nil, nil
+		a.bumpGitStatus()
 	case err != nil:
 		slog.Warn("read the status of the file tree", "root", a.root, "error", err)
 	default:
 		s.kinds, s.dirs = kinds, changedDirs(kinds)
+		a.bumpGitStatus()
 	}
 	if s.again {
 		s.again = false
@@ -164,31 +168,62 @@ func changedDirs(kinds map[string]review.Kind) map[string]struct{} {
 
 // treeStatusView marks the end of a row of the tree: a changed file with its
 // letter, and a folder holding changes with a dot.
-func (a *App) treeStatusView(c *ui.Context, item string, isDir bool) {
-	colors := a.look.palette
+func (a *App) treeStatusView(item string, isDir bool) {
 	if isDir {
-		if _, changed := a.status.dirs[item]; changed {
-			ui.Spacer(c)
-			ui.Box(c).Size(treeDotSize, treeDotSize).Radius(treeDotSize / 2).Background(colors.warning.Alpha(0.8)).Shrink(0)
-		}
+		ui.Show(func() bool {
+			a.gitStatusVersion.Get()
+			_, changed := a.status.dirs[item]
+			return changed
+		}, func() {
+			ui.Spacer()
+			ui.Box().Style(
+				style.Width(treeDotSize),
+				style.Height(treeDotSize),
+				style.Radius(treeDotSize/2),
+				style.Background(func() style.Color {
+					return a.currentPalette().warning.Alpha(0.8)
+				}),
+				style.NoShrink(true),
+			)
+		})
 		return
 	}
-	kind, changed := a.status.kinds[item]
-	if !changed {
-		return
-	}
-	letter, color := kindLetter(kind, colors)
-	ui.Spacer(c)
-	ui.Text(c, letter).Font("monospace").FontSize(smallFontSize - 1).FontWeight(600).TextColor(color).Shrink(0)
+	ui.Show(func() bool {
+		a.gitStatusVersion.Get()
+		_, changed := a.status.kinds[item]
+		return changed
+	}, func() {
+		ui.Spacer()
+		ui.Text(func() string {
+			a.gitStatusVersion.Get()
+			kind, changed := a.status.kinds[item]
+			if !changed {
+				return ""
+			}
+			return kindLetterChar(kind)
+		}).Style(
+			style.Font("monospace"),
+			style.FontSize(smallFontSize-1),
+			style.FontWeight(600),
+			style.TextColor(func() style.Color {
+				a.gitStatusVersion.Get()
+				kind := a.status.kinds[item]
+				_, color := kindLetter(kind, a.currentPalette())
+				return color
+			}),
+			style.NoShrink(true),
+		)
+	})
 }
 
 // treeNameColor is the color of a changed file's name, and false for a file
 // Git sees unchanged.
-func (a *App) treeNameColor(item string) (ui.Color, bool) {
+func (a *App) treeNameColor(item string) (style.Color, bool) {
+	a.gitStatusVersion.Get()
 	kind, changed := a.status.kinds[item]
 	if !changed {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
-	_, color := kindLetter(kind, a.look.palette)
+	_, color := kindLetter(kind, a.currentPalette())
 	return color, true
 }

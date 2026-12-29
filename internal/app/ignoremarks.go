@@ -45,6 +45,7 @@ func (a *App) stopIgnoreMarks() {
 		a.ignored.cancel()
 	}
 	a.ignored = ignoreMarks{}
+	a.bumpIgnore()
 }
 
 // askIgnored queues a listed directory, whose rows may have changed.
@@ -106,6 +107,7 @@ func (a *App) ignoredAnswered(ctx context.Context, dir string, found []string, e
 		names[name] = struct{}{}
 	}
 	a.ignored.names[dir] = names
+	a.bumpIgnore()
 }
 
 // treeRowIgnored reports whether Git ignores a row or a folder that holds it.

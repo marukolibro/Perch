@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/workspace"
@@ -37,7 +38,7 @@ type toast struct {
 
 // tell shows a message that goes away by itself, replacing the last one.
 func (a *App) tell(message toast) {
-	a.brief = message
+	a.setBrief(message)
 	a.briefID++
 	a.scheduleBriefEnd(a.briefID)
 }
@@ -56,7 +57,7 @@ func (a *App) endBrief(id uint64) {
 		a.scheduleBriefEnd(id)
 		return
 	}
-	a.brief = toast{}
+	a.setBrief(toast{})
 }
 
 // openFailure says in plain words why a file did not open.
@@ -94,58 +95,73 @@ func sizeInMB(size int64) string {
 
 // toastsView floats the current messages over the bottom corner of the window,
 // where they cover no controls and move nothing.
-func (a *App) toastsView(c *ui.Context) {
-	if a.brief == (toast{}) && a.notice == (toast{}) {
-		a.briefHovered = false
-		return
+func (a *App) toastsView() {
+	hasAny := func() bool {
+		return a.briefSig.Get() != (toast{}) || a.noticeSig.Get() != (toast{})
 	}
-	ui.Overlay(c, func() {
-		ui.Column(c).Absolute().Right(toastEdgeSpace).Bottom(statusBarHeight + toastEdgeSpace).Width(toastWidth).Gap(8).Children(func() {
-			if a.notice != (toast{}) {
-				c.Key("notice")
-				if a.toastView(c, a.notice) {
-					a.notice = toast{}
-				}
-			}
-			if a.brief != (toast{}) {
-				c.Key("brief")
-				if a.toastView(c, a.brief) {
-					a.brief = toast{}
-				}
-			}
+	ui.Show(hasAny, func() {
+		ui.Overlay(func() {
+			ui.Column().Style(s.Position(s.Absolute), s.Right(toastEdgeSpace), s.Bottom(statusBarHeight+toastEdgeSpace), s.Width(toastWidth), s.Gap(8)).Children(func() {
+				ui.Show(func() bool { return a.noticeSig.Get() != (toast{}) }, func() {
+					a.toastCardView(a.noticeSig, false, func() { a.setNotice(toast{}) })
+				})
+				ui.Show(func() bool { return a.briefSig.Get() != (toast{}) }, func() {
+					ui.OnCleanup(func() { a.briefHovered = false })
+					a.toastCardView(a.briefSig, true, func() { a.setBrief(toast{}) })
+				})
+			})
 		})
 	})
 }
 
-// toastView builds a Liquid Glass notification card and reports a click on its close button.
-func (a *App) toastView(c *ui.Context, message toast) bool {
-	colors := a.look.palette
-	closed := false
-	card := ui.Row(c).FillWidth().Gap(10).Padding(11, 10, 11, 12).AlignItems(ui.Start)
-	a.glassOverlay(card, radiusCard)
-	if message == a.brief {
-		a.briefHovered = card.Hovered()
+// toastCardView builds a Liquid Glass notification card bound to messageSig.
+func (a *App) toastCardView(messageSig *ui.Signal[toast], isBrief bool, dismiss func()) {
+	card := ui.Row().Style(
+		s.Width(s.Fill),
+		s.Gap(10),
+		s.Padding(11, 10, 11, 12),
+		s.Align(s.Start),
+		s.Dynamic(func() s.Attr { return a.glassOverlayAttr(radiusCard) }),
+	)
+	if isBrief {
+		card.OnHover(func(in bool) { a.briefHovered = in })
 	}
 	card.Children(func() {
-		icon, tint := symAlert, colors.danger
-		if message.tone == toneInfo {
-			icon, tint = symInfo, a.activeAccent(c)
-		}
-		chromeIconView(c, icon, 16, tint)
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-			ui.Text(c, message.title).FontWeight(600)
-			if message.detail != "" {
-				ui.Text(c, message.detail).FontSize(smallFontSize).TextColor(colors.muted)
-			}
+		chromeIconDynamic(
+			func() chromeIcon {
+				if messageSig.Get().tone == toneInfo {
+					return symInfo
+				}
+				return symAlert
+			},
+			16,
+			func() s.Color {
+				if messageSig.Get().tone == toneInfo {
+					return a.activeAccent()
+				}
+				return a.currentPalette().danger
+			},
+		)
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(2)).Children(func() {
+			ui.Text(func() string { return messageSig.Get().title }).Style(s.FontWeight(600))
+			ui.Show(func() bool { return messageSig.Get().detail != "" }, func() {
+				ui.Text(func() string { return messageSig.Get().detail }).Style(
+					s.FontSize(smallFontSize),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				)
+			})
 		})
-		button := ui.Box(c).Size(20, 20).Center().Radius(radiusSmall).Shrink(0).Label(locales.Dismiss())
-		if button.Hovered() {
-			button.Background(colors.glassHover)
-		}
-		closed = button.Clicked()
+		button := ui.Box().Style(
+			s.Width(20),
+			s.Height(20),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			s.Radius(radiusSmall),
+			s.NoShrink(true),
+			hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+		).Label(locales.Dismiss()).OnClick(dismiss)
 		button.Children(func() {
-			chromeIconView(c, symClose, 11, colors.muted)
+			chromeIconDynamic(func() chromeIcon { return symClose }, 11, func() s.Color { return a.currentPalette().muted })
 		})
 	})
-	return closed
 }

@@ -478,8 +478,8 @@ func (d *Desktop) appOf(window *mygo.Window) *App {
 
 func (d *Desktop) refreshWindows() {
 	for _, a := range d.windows {
-		if a.window != nil {
-			a.window.Update(func() {})
+		if a.updater != nil {
+			a.updater.bump()
 		}
 	}
 }
@@ -487,11 +487,7 @@ func (d *Desktop) refreshWindows() {
 func (d *Desktop) refreshCLIStatus() {
 	path := cliInstalledPath()
 	for _, a := range d.windows {
-		a.cliPath = path
-		a.cliChecked = true
-		if a.window != nil {
-			a.window.Update(func() {})
-		}
+		a.setCLIStatus(path, true)
 	}
 }
 

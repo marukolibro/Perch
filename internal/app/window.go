@@ -77,7 +77,7 @@ func (a *App) runFind(command editor.Command) {
 	if d == nil || d.editor == nil {
 		return
 	}
-	d.markdownView = markdownSource
+	d.setMarkdownView(markdownSource)
 	d.editor.Run(command)
 }
 
@@ -96,10 +96,10 @@ func (a *App) toggleMarkdownView() {
 		return
 	}
 	if d.markdownView == markdownPreview {
-		d.markdownView = markdownSource
+		d.setMarkdownView(markdownSource)
 		return
 	}
-	d.markdownView = markdownPreview
+	d.setMarkdownView(markdownPreview)
 }
 
 // chooseFolder asks for a folder off the main thread, which the dialog needs
@@ -113,7 +113,7 @@ func (a *App) chooseFolder() {
 		})
 		a.window.Update(func() {
 			if err != nil {
-				a.notice = toast{title: locales.FolderDialogFailed(), detail: err.Error()}
+				a.setNotice(toast{title: locales.FolderDialogFailed(), detail: err.Error()})
 				return
 			}
 			if len(paths) > 0 {
@@ -126,7 +126,7 @@ func (a *App) chooseFolder() {
 // openFolder makes root this window's project and follows its changes.
 func (a *App) openFolder(root string) {
 	if err := a.loadFolder(root); err != nil {
-		a.notice = toast{title: locales.FolderOpenFailed(), detail: err.Error()}
+		a.setNotice(toast{title: locales.FolderOpenFailed(), detail: err.Error()})
 		return
 	}
 	if a.desktop != nil {
@@ -139,7 +139,7 @@ func (a *App) openFolder(root string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stopWatch = cancel
 	if err := a.watch(ctx, a.root); err != nil {
-		a.notice = toast{title: locales.LiveUpdatesStopped(), detail: err.Error()}
+		a.setNotice(toast{title: locales.LiveUpdatesStopped(), detail: err.Error()})
 	}
 	a.beginReview()
 	a.startIgnoreMarks()
@@ -152,7 +152,7 @@ func (a *App) handleWindowClose(event *mygo.CloseEvent) {
 		return
 	}
 	event.PreventDefault()
-	a.window.Update(func() { a.askCloseWindow = true })
+	a.window.Update(func() { a.setAskCloseWindow(true) })
 }
 
 func (a *App) confirmCloseWindow() {

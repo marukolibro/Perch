@@ -77,6 +77,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 	})
 	ctrl.configure(prefsFile, nil)
 	a.updater = ctrl
+	a.showSettingsPage(settingsUpdates)
 	tester.Frame()
 
 	// Check for updates when already up to date.
@@ -84,6 +85,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCondition(t, func() bool { return ctrl.snapshot().phase == updaterUpToDate })
+	ctrl.bump()
 	tester.Frame()
 	if !tester.HasText(locales.UpdateUpToDateTitle()) {
 		t.Fatalf("missing up-to-date headline: %q", tester.Texts())
@@ -96,7 +98,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 		if !found {
 			t.Fatalf("switch %q not found", label)
 		}
-		tester.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 		tester.Frame()
 	}
 
@@ -119,6 +121,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCondition(t, func() bool { return ctrl.snapshot().phase == updaterError })
+	ctrl.bump()
 	tester.Frame()
 	if !tester.HasText(locales.UpdateErrorTitle()) || !tester.HasText("network unreachable") {
 		t.Fatalf("missing inline error UI: %q", tester.Texts())
@@ -130,6 +133,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForCondition(t, func() bool { return ctrl.snapshot().phase == updaterAvailable })
+	ctrl.bump()
 	tester.Frame()
 	if !tester.HasText(locales.UpdateAvailableTitle("v0.2.3")) {
 		t.Fatalf("missing available headline: %q", tester.Texts())
@@ -149,6 +153,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 		s := ctrl.snapshot()
 		return s.phase == updaterDownloading && s.downloaded == 700_000
 	})
+	ctrl.bump()
 	tester.Frame()
 	if !tester.HasText(locales.UpdateDownloadingTitle("v0.2.3")) {
 		t.Fatalf("missing downloading state: %q", tester.Texts())
@@ -156,6 +161,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 
 	close(installGate)
 	waitForCondition(t, func() bool { return ctrl.snapshot().phase == updaterReady })
+	ctrl.bump()
 	tester.Frame()
 	if !tester.HasText(locales.UpdateReadyTitle("v0.2.3")) {
 		t.Fatalf("missing ready state: %q", tester.Texts())
@@ -168,7 +174,7 @@ func TestUpdatesSettingsPageAndInlineFlow(t *testing.T) {
 	}
 
 	// Closing Settings still renders the sidebar gear button cleanly.
-	a.settingsOpen = false
+	a.setSettingsOpen(false)
 	tester.Frame()
 	if _, ok := tester.Find(locales.SettingsTitle()); !ok {
 		t.Fatal("Settings gear button not found in sidebar footer")

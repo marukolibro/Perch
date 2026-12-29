@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -83,36 +84,62 @@ func unquoted(value string) string {
 
 // markdownPreviewView shows a document rendered, its front matter as a card
 // above the rest.
-func (a *App) markdownPreviewView(c *ui.Context, d *document, render func(body string) ui.Element) {
-	body := d.markdownText()
-	ui.Column(c).MaxWidth(markdownMaxWidth).FillWidth().Gap(18).Children(func() {
-		if front := d.previewFront; front.size > 0 {
-			a.frontMatterView(c, front)
+func (a *App) markdownPreviewView(d *document, render func(body func() string) ui.Element) {
+	bodyMemo := ui.NewMemo(func() string {
+		if d.editor != nil {
+			d.editor.Version()
 		}
-		render(body).FillWidth()
+		return d.markdownText()
+	})
+	frontMemo := ui.NewMemo(func() frontMatter {
+		bodyMemo.Get()
+		return d.previewFront
+	})
+	ui.Column().Style(s.MaxWidth(markdownMaxWidth), s.Width(s.Fill), s.Gap(18)).Children(func() {
+		ui.Show(func() bool { return frontMemo.Get().size > 0 }, func() {
+			ui.DynamicOn(frontMemo.Get, func(front frontMatter) {
+				a.frontMatterView(front)
+			})
+		})
+		render(bodyMemo.Get).Style(s.Width(s.Fill))
 	})
 }
 
 // frontMatterView shows metadata as a quiet elevated card of names and values,
 // or as it is written when it is more than that.
-func (a *App) frontMatterView(c *ui.Context, front frontMatter) {
-	colors := a.look.palette
+func (a *App) frontMatterView(front frontMatter) {
 	fields, simple := frontFields(front.raw)
-	ui.Column(c.Key("front-matter")).FillWidth().Radius(radiusControl).Border(1, colors.chromeBorder).
-		Background(colors.elevated).Clip().Children(func() {
+	ui.Column().Key("front-matter").Style(
+		s.Width(s.Fill),
+		s.Radius(radiusControl),
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color { return a.currentPalette().chromeBorder }),
+		s.Background(func() s.Color { return a.currentPalette().elevated }),
+		s.Overflow(s.Clip),
+	).Children(func() {
 		if !simple {
-			ui.Text(c, front.raw).Font("monospace").FontSize(smallFontSize).TextColor(colors.muted).Padding(10, 14)
+			ui.Text(front.raw).Style(
+				s.Font("monospace"),
+				s.FontSize(smallFontSize),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.Padding(10, 14),
+			)
 			return
 		}
 		for index, field := range fields {
-			c.Key(field.key)
-			row := ui.Row(c).FillWidth().Gap(16).Padding(8, 14).AlignItems(ui.Start)
+			row := ui.Row().Key(field.key).Style(s.Width(s.Fill), s.Gap(16), s.Padding(8, 14), s.Align(s.Start))
 			if index > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(colors.border)
+				row.Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(func() s.Color { return a.currentPalette().border }))
 			}
 			row.Children(func() {
-				ui.Text(c, field.key).Width(frontMatterKeyWidth).Shrink(0).Font("monospace").FontSize(smallFontSize).TextColor(colors.muted)
-				ui.Text(c, field.value).Grow(1).Shrink(1).MinWidth(0).FontSize(smallFontSize + 1)
+				ui.Text(field.key).Style(
+					s.Width(frontMatterKeyWidth),
+					s.NoShrink(true),
+					s.Font("monospace"),
+					s.FontSize(smallFontSize),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				)
+				ui.Text(field.value).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.FontSize(smallFontSize+1))
 			})
 		}
 	})

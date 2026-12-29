@@ -64,7 +64,7 @@ func TestCloseCommandTargetsFrontmostViewInItsWindow(t *testing.T) {
 		t.Fatal("closing the save prompt should cancel and keep the edits")
 	}
 	a.showSettings()
-	a.askCloseWindow = true
+	a.setAskCloseWindow(true)
 	tester.Frame()
 	closeFromMenu(t, desktop, a)
 	if a.askCloseWindow || a.closeConfirmed || !a.settingsOpen || !doc.modified() {
@@ -96,7 +96,8 @@ func TestCloseCommandDismissesProjectViewsBeforeCleanTab(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a.quick = quickOpen{open: true, cancel: cancel}
+	a.quick.cancel = cancel
+	a.quick.setOpen(true)
 	dismiss(&a.quick.open)
 	if ctx.Err() == nil {
 		t.Fatal("closing quick open left the listing running")
@@ -118,20 +119,29 @@ func TestCloseCommandDismissesProjectViewsBeforeCleanTab(t *testing.T) {
 		t.Fatalf("file changed to %q", got)
 	}
 	a.openFolderList(doc.path)
-	dismiss(&a.folderList.open)
+	tester.Frame()
+	if !a.folderList.openSig.Peek() {
+		t.Fatal("folder list did not open")
+	}
+	a.closeActiveTab()
+	tester.Frame()
+	if a.folderList.openSig.Peek() || a.activeDocument() != doc || a.askCloseTab {
+		t.Fatal("close did not dismiss just the folder list")
+	}
 	a.status.kinds = map[string]review.Kind{}
+	a.bumpGitStatus()
 	a.openFileHistory(doc.path)
 	dismiss(&a.fileHistory.open)
 
-	a.sidebarTab = sidebarChanges
+	a.setSidebarTab(sidebarChanges)
 	a.review.listing.Changes = []review.Change{{Path: doc.path}}
-	a.review.selected = doc.path
+	a.review.setSelected(doc.path)
 	tester.Frame()
 	a.closeActiveTab()
 	if a.showsChange() || a.activeDocument() != doc {
 		t.Fatal("closing the diff affected the document")
 	}
-	a.history.selected = "commit"
+	a.history.setSelected("commit")
 	tester.Frame()
 	a.closeActiveTab()
 	if a.showsCommit() || a.activeDocument() != doc {

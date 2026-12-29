@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -77,8 +78,8 @@ type outlineState struct {
 	matches []outlineMatch
 	chosen  int
 	notice  outlineNotice
-	list    ui.ListState
-	input   ui.Handle
+	inputEl ui.Element
+	listEl  *ui.ListElement[indexedOutlineMatch, int]
 	cancel  context.CancelFunc
 	origin  outlineOrigin
 	// previewed reports that the editor moved to show a symbol.
@@ -88,6 +89,70 @@ type outlineState struct {
 	// after showing a Markdown preview's source.
 	previewPending bool
 	previewLine    int
+
+	openSig   *ui.Signal[bool]
+	querySig  *ui.Signal[string]
+	chosenSig *ui.Signal[int]
+	revSig    *ui.Signal[uint64]
+}
+
+type indexedOutlineMatch struct {
+	index int
+	match outlineMatch
+}
+
+func (q *outlineState) initSignals() {
+	if q.openSig == nil {
+		q.openSig = ui.NewSignal(q.open)
+	}
+	if q.querySig == nil {
+		q.querySig = ui.NewSignal(q.query)
+	}
+	if q.chosenSig == nil {
+		q.chosenSig = ui.NewSignal(q.chosen)
+	}
+	if q.revSig == nil {
+		q.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (q *outlineState) bump() {
+	q.initSignals()
+	q.revSig.Set(q.revSig.Peek() + 1)
+}
+
+func (q *outlineState) setOpen(open bool) {
+	q.initSignals()
+	q.open = open
+	q.openSig.Set(open)
+	q.bump()
+}
+
+func (q *outlineState) setChosen(index int) {
+	q.initSignals()
+	q.chosen = index
+	q.chosenSig.Set(index)
+}
+
+func (q *outlineState) reset() {
+	if q.cancel != nil {
+		q.cancel()
+		q.cancel = nil
+	}
+	q.initSignals()
+	q.query = ""
+	q.querySig.Set("")
+	q.loading = false
+	q.symbols = nil
+	q.matches = nil
+	q.notice = outlineNotice{}
+	q.listEl = nil
+	q.origin = outlineOrigin{}
+	q.previewed = false
+	q.previewPending = false
+	q.previewLine = 0
+	q.setChosen(0)
+	q.setOpen(false)
 }
 
 // showOutline opens the symbol finder for the active document. It starts a
@@ -96,7 +161,9 @@ type outlineState struct {
 // opening another folder, or closing the window cancels it.
 func (a *App) showOutline() {
 	if a.outline.open {
-		a.outline.input.Focus()
+		if a.outline.inputEl.Valid() {
+			a.outline.inputEl.Focus()
+		}
 		return
 	}
 	a.hideQuickOpen()
@@ -109,14 +176,19 @@ func (a *App) showOutline() {
 	if d != nil && d.editor != nil {
 		origin = outlineOrigin{document: d, scroll: d.editor.ScrollY(), view: d.markdownView}
 	}
-	a.outline = outlineState{open: true, origin: origin}
-	a.outline.input.Focus()
+	a.outline.origin = origin
+	a.outline.setOpen(true)
+	if a.outline.inputEl.Valid() {
+		a.outline.inputEl.Focus()
+	}
 
 	switch {
 	case d == nil:
 		a.outline.notice = outlineNotice{message: locales.OpenFileForSymbols()}
+		a.outline.bump()
 	case d.editor == nil, d.showsSVGPreview():
 		a.outline.notice = outlineNotice{message: locales.SymbolsForImage()}
+		a.outline.bump()
 	case d.isMarkdown():
 		a.outline.symbols = markdownOutlineSymbols(d)
 		sortOutlineSymbols(a.outline.symbols)
@@ -127,13 +199,16 @@ func (a *App) showOutline() {
 		known, language, supported := registry.Match(file)
 		if !supported {
 			a.outline.notice = outlineNotice{message: locales.SymbolsUnsupported(d.name())}
+			a.outline.bump()
 			return
 		}
 		if !registry.Enabled(known.ID) {
 			a.outline.notice = outlineNotice{message: locales.SymbolsTurnedOff(known.Name), detail: locales.DefinitionTurnOnHint()}
+			a.outline.bump()
 			return
 		}
 		a.outline.loading = true
+		a.outline.bump()
 		a.outline.cancel = a.requestDocumentSymbols(d, known.Server, language, func(symbols []lsp.Symbol, err error) {
 			if request == a.outlineRequest && a.outline.open {
 				a.outlineAnswered(known.Server, symbols, err)
@@ -157,6 +232,7 @@ func (a *App) requestDocumentSymbols(d *document, server lsp.Server, language st
 			if a.definition.pool == pool && !errors.Is(err, lsp.ErrServerMissing) {
 				a.closeIdleServersLater()
 			}
+			a.definition.bump()
 			answered(symbols, err)
 		})
 	}()
@@ -179,11 +255,14 @@ func (a *App) outlineAnswered(server lsp.Server, symbols []lsp.Symbol, err error
 			detail = locales.ServerInstall(server.Install)
 		}
 		a.outline.notice = outlineNotice{message: locales.ServerMissing(server.Name), detail: detail}
+		a.outline.bump()
 	case errors.Is(err, lsp.ErrUnsupported):
 		a.outline.notice = outlineNotice{message: locales.SymbolsServerUnsupported(server.Name)}
+		a.outline.bump()
 	case err != nil:
 		slog.Warn("document symbols", "server", server.Name, "root", a.root, "error", err)
 		a.outline.notice = outlineNotice{message: locales.SymbolsFailed()}
+		a.outline.bump()
 	default:
 		a.outline.symbols = outlineSymbolsOf(symbols)
 		sortOutlineSymbols(a.outline.symbols)
@@ -343,10 +422,7 @@ func markdownHeadingFallback(source string, start int, end int) string {
 // closeOutline cancels the request and drops the symbols.
 func (a *App) closeOutline() {
 	a.outlineRequest++
-	if a.outline.cancel != nil {
-		a.outline.cancel()
-	}
-	a.outline = outlineState{}
+	a.outline.reset()
 }
 
 // dismissOutline closes the finder and returns the editor to what it showed.
@@ -358,7 +434,7 @@ func (a *App) dismissOutline() {
 	if !previewed || d == nil || d.editor == nil || slices.Index(a.documents, d) == noDocument {
 		return
 	}
-	d.markdownView = origin.view
+	d.setMarkdownView(origin.view)
 	d.editor.SetScrollY(origin.scroll)
 }
 
@@ -399,8 +475,12 @@ func (a *App) rankOutline() {
 			}
 		}
 	}
-	q.chosen = 0
-	q.list.ScrollTo(0, ui.Start)
+	q.querySig.Set(q.query)
+	q.setChosen(0)
+	if q.listEl != nil {
+		q.listEl.ScrollTo(0, s.Start)
+	}
+	q.bump()
 }
 
 func (a *App) moveOutlineChoice(step int) {
@@ -409,8 +489,11 @@ func (a *App) moveOutlineChoice(step int) {
 	if count == 0 {
 		return
 	}
-	q.chosen = (q.chosen + step + count) % count
-	q.list.ScrollIntoView(q.chosen)
+	next := (q.chosen + step + count) % count
+	q.setChosen(next)
+	if q.listEl != nil {
+		q.listEl.ScrollTo(next, s.Center)
+	}
 	a.previewOutlineChoice()
 }
 
@@ -428,16 +511,17 @@ func (a *App) previewOutlineChoice() {
 	symbol := q.symbols[q.matches[q.chosen].symbol]
 	position := editorPos(d, symbol.span.Start)
 	if d.isMarkdown() && d.showsPreview() {
-		d.markdownView = markdownSource
+		d.setMarkdownView(markdownSource)
 	}
 	q.previewLine = position.Line
 	q.previewPending = true
 	q.previewed = true
+	q.bump()
 }
 
 // applyOutlinePreview scrolls to the chosen symbol once its editor has laid
 // out, which a Markdown preview does only in the next frame.
-func (a *App) applyOutlinePreview(c *ui.Context) {
+func (a *App) applyOutlinePreview() {
 	q := &a.outline
 	if !q.previewPending {
 		return
@@ -448,7 +532,11 @@ func (a *App) applyOutlinePreview(c *ui.Context) {
 		return
 	}
 	if d.editor.ViewportHeight() <= 0 {
-		c.After(0)
+		a.after(0, func() {
+			if a.outline.open {
+				a.applyOutlinePreview()
+			}
+		})
 		return
 	}
 	line := max(0, min(q.previewLine, d.editor.Buffer.LineCount()-1))
@@ -473,37 +561,40 @@ func (a *App) acceptOutline() {
 	d.reveal(position, position)
 }
 
-func (a *App) outlineView(c *ui.Context) {
-	if !a.outline.open {
-		return
-	}
-	a.finderPanel(c, &a.outline.open, func() { a.outlineContent(c) })
-	if !a.outline.open {
-		a.dismissOutline()
-		return
-	}
-	a.applyOutlinePreview(c)
+func (a *App) outlineView() {
+	ui.Watch(a.outline.openSig.Get, func(open bool, prev bool) {
+		if !open && prev && a.outline.open {
+			a.dismissOutline()
+		}
+	})
+	ui.Effect(func() {
+		a.outline.revSig.Get()
+		if a.outline.openSig.Get() {
+			a.applyOutlinePreview()
+		}
+	})
+	a.finderPanel(a.outline.openSig, func() { a.outlineContent() })
 }
 
-func (a *App) outlineContent(c *ui.Context) {
-	colors := a.look.palette
-	finderMoveShortcuts(c, a.moveOutlineChoice)
-	submitted := false
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Padding(13, 16).Children(func() {
-			input := ui.TextInputBase(c, &a.outline.query).Bind(&a.outline.input).Grow(1).FontSize(15).
-				Placeholder(locales.GoToSymbolPlaceholder()).Label(locales.GoToSymbol())
-			if input.Changed() {
-				a.rankOutline()
-			}
-			submitted = input.Submitted()
+func (a *App) outlineContent() {
+	finderMoveShortcuts(a.moveOutlineChoice)
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(13, 16)).Children(func() {
+			input := ui.TextInputBase(a.outline.querySig).
+				Placeholder(locales.GoToSymbolPlaceholder()).
+				OnChange(func() {
+					a.outline.query = a.outline.querySig.Peek()
+					a.rankOutline()
+				}).
+				OnSubmit(func() {
+					a.acceptOutline()
+				})
+			input.Ref(&a.outline.inputEl)
+			input.Label(locales.GoToSymbol()).AutoFocus().Style(s.Grow(1), s.FontSize(15))
 		})
-		ui.Box(c).FillWidth().Height(1).Background(colors.border)
-		a.outlineResults(c)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentPalette().border }))
+		a.outlineResults()
 	})
-	if submitted {
-		a.acceptOutline()
-	}
 }
 
 // outlineMessage says why the finder shows no rows, and is empty when it has
@@ -524,43 +615,72 @@ func (a *App) outlineMessage() outlineNotice {
 	}
 }
 
-func (a *App) outlineResults(c *ui.Context) {
+func (a *App) outlineResults() {
 	q := &a.outline
-	if message := a.outlineMessage(); message.message != "" {
-		a.finderNote(c, message.message, message.detail)
-		return
-	}
-	clicked := noRow
-	ui.List(c, &q.list, len(q.matches), func(row int) {
-		if a.outlineRow(c, row) {
-			clicked = row
+	ui.DynamicOn(func() outlineNotice {
+		q.revSig.Get()
+		return a.outlineMessage()
+	}, func(message outlineNotice) {
+		if message.message != "" {
+			a.finderNote(message.message, message.detail)
+			return
 		}
-	}).FillWidth().Height(finderHeightFor(len(q.matches))).Padding(finderListInset)
-	if clicked != noRow {
-		q.chosen = clicked
-		a.acceptOutline()
-	}
+		list := ui.List(func() []indexedOutlineMatch {
+			q.revSig.Get()
+			out := make([]indexedOutlineMatch, len(q.matches))
+			for i, m := range q.matches {
+				out[i] = indexedOutlineMatch{index: i, match: m}
+			}
+			return out
+		}, func(it indexedOutlineMatch) int {
+			return it.match.symbol
+		}, func(it indexedOutlineMatch, _ ui.ListRow) {
+			a.outlineRow(it.index, it.match)
+		}).Style(
+			s.Width(s.Fill),
+			s.Height(func() s.Length {
+				q.revSig.Get()
+				return s.Px(finderHeightFor(len(q.matches)))
+			}),
+			s.Padding(finderListInset),
+		)
+		q.listEl = list
+	})
 }
 
-// outlineRow builds one symbol row and reports a click on it.
-func (a *App) outlineRow(c *ui.Context, index int) bool {
-	colors := a.look.palette
-	match := a.outline.matches[index]
+// outlineRow builds one symbol row.
+func (a *App) outlineRow(index int, match outlineMatch) {
 	symbol := a.outline.symbols[match.symbol]
-	row := a.finderRow(c, a.outline.chosen, index)
-	clicked := row.Clicked()
-	row.Children(func() {
-		markedText(c, symbol.name, marksFrom(match.positions, 0), colors.text, colors.accent)
+	row := a.finderRow(a.outline.chosenSig.Get, index)
+	row.OnClick(func() {
+		a.outline.setChosen(index)
+		a.acceptOutline()
+	}).Children(func() {
+		markedText(
+			symbol.name,
+			marksFrom(match.positions, 0),
+			func() s.Color { return a.currentPalette().text },
+			func() s.Color { return a.currentPalette().accent },
+		)
 		if symbol.container != "" {
-			ui.Text(c, symbol.container).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(1)
+			ui.Text(symbol.container).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.MaxLines(1),
+				s.Shrink(1),
+			)
 		}
-		ui.Spacer(c)
-		ui.Row(c).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(5, 5).Radius(3).Background(outlineKindColor(symbol.kind, colors))
-			ui.Text(c, outlineKindLabel(symbol.kind)).FontSize(smallFontSize - 2).TextColor(colors.muted)
+		ui.Spacer()
+		ui.Row().Style(s.Gap(4), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(func() s.Color {
+				return outlineKindColor(symbol.kind, a.currentPalette())
+			}))
+			ui.Text(outlineKindLabel(symbol.kind)).Style(
+				s.FontSize(smallFontSize-2),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
 		})
 	})
-	return clicked
 }
 
 func outlineKindLabel(kind outlineKind) string {
@@ -584,7 +704,7 @@ func outlineKindLabel(kind outlineKind) string {
 	}
 }
 
-func outlineKindColor(kind outlineKind, colors palette) ui.Color {
+func outlineKindColor(kind outlineKind, colors palette) s.Color {
 	switch kind {
 	case outlineFunction, outlineMethod:
 		return colors.function

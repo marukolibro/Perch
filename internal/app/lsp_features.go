@@ -3,12 +3,13 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -49,8 +50,7 @@ func (a *App) applyDiagnostics(absPath string, diags []lsp.Diagnostic) {
 			continue
 		}
 		converted, errCount, warnCount := convertDiagnostics(d, diags)
-		d.diagErrors = errCount
-		d.diagWarnings = warnCount
+		d.setDiagCounts(errCount, warnCount)
 		d.editor.SetDiagnostics(d.editor.Buffer.Version(), converted)
 		for _, leaf := range a.panes.leaves() {
 			for _, tab := range leaf.tabs {
@@ -111,7 +111,7 @@ func sameFilePath(a, b string) bool {
 // syncDiagnostics pushes edited text to an already-running language server
 // after a brief debounce so diagnostics stay live without starting servers
 // eagerly or costing work while idle.
-func (a *App) syncDiagnostics(c *ui.Context, d *document) {
+func (a *App) syncDiagnostics(d *document) {
 	if d == nil || d.editor == nil || d.isMarkdown() || d.showsSVGPreview() {
 		return
 	}
@@ -124,21 +124,23 @@ func (a *App) syncDiagnostics(c *ui.Context, d *document) {
 		return
 	}
 	version := d.editor.Buffer.Version()
-	now := c.Now()
-	if version != d.diagSyncVersion || starts != d.diagSyncStarts {
-		d.diagSyncVersion = version
-		d.diagSyncStarts = starts
-		d.diagSyncDue = now.Add(diagSyncDelay)
-	}
-	if d.diagSyncDue.IsZero() {
+	if version == d.diagSyncVersion && starts == d.diagSyncStarts {
 		return
 	}
-	if delay := d.diagSyncDue.Sub(now); delay > 0 {
-		c.After(delay)
-		return
+	d.diagSyncVersion = version
+	d.diagSyncStarts = starts
+	if d.diagSyncCancel != nil {
+		d.diagSyncCancel()
 	}
-	d.diagSyncDue = time.Time{}
-	a.pushDocumentToRunningServer(d)
+	reqDoc := d
+	reqVer := version
+	d.diagSyncCancel = ui.Current().After(diagSyncDelay, func() {
+		reqDoc.diagSyncCancel = nil
+		if reqDoc.editor == nil || reqDoc.editor.Buffer.Version() != reqVer {
+			return
+		}
+		a.pushDocumentToRunningServer(reqDoc)
+	})
 }
 
 func (a *App) pushDocumentToRunningServer(d *document) {
@@ -387,6 +389,7 @@ func (a *App) startLSPForDocument(d *document) {
 	ctx, cancel := context.WithTimeout(context.Background(), startServerTimeout)
 	s.startCancel = cancel
 	s.starting = known.ID
+	s.bump()
 	pool := a.languagePool()
 	snapshot := d.editor.Buffer.Snapshot()
 
@@ -405,6 +408,7 @@ func (a *App) startLSPForDocument(d *document) {
 				a.definition.starting = ""
 			}
 			a.definition.startCancel = nil
+			a.definition.bump()
 			if a.definition.pool == pool {
 				a.closeIdleServersLater()
 			}
@@ -427,64 +431,105 @@ func (a *App) openLanguageSettings() {
 
 // statusLSPPill displays the active file's language server state (idle,
 // starting, or live with diagnostic error/warning counts) in the status bar.
-func (a *App) statusLSPPill(c *ui.Context, d *document) {
+func (a *App) statusLSPPill(d *document) {
 	if d == nil || d.editor == nil || d.isMarkdown() || d.showsSVGPreview() {
 		return
 	}
-	file := d.absolutePath(a.root)
-	registry := a.cachedLanguageRegistry()
-	known, _, supported := registry.Match(file)
-	if !supported {
+	pillMemo := ui.NewMemoFunc(func() (status struct {
+		supported bool
+		enabled   bool
+		starting  bool
+		running   bool
+		name      string
+		id        string
+		errs      int
+		warnings  int
+	}) {
+		a.settingsSig.Get()
+		a.definition.revSig.Get()
+		counts := d.diagSig.Get()
+		d.pathSig.Get()
+		file := d.absolutePath(a.root)
+		registry := a.cachedLanguageRegistry()
+		known, _, supported := registry.Match(file)
+		if !supported {
+			return
+		}
+		status.supported = true
+		status.name = known.Server.Name
+		status.id = known.ID
+		status.enabled = registry.Enabled(known.ID)
+		status.starting = a.definition.starting == known.ID
+		status.running = a.definition.pool != nil && a.definition.pool.StartCount() > 0 && a.definition.pool.IsRunning(known.Server, file)
+		status.errs = counts[0]
+		status.warnings = counts[1]
 		return
-	}
-	colors := a.look.palette
-	enabled := registry.Enabled(known.ID)
-	starting := a.definition.starting == known.ID
-	running := a.definition.pool != nil && a.definition.pool.StartCount() > 0 && a.definition.pool.IsRunning(known.Server, file)
-
-	tooltip := locales.LspClickToStart()
-	if running || !enabled {
-		tooltip = locales.LspClickSettings()
-	}
-	pill := ui.ButtonBase(c).Height(20).Padding(0, 7).Gap(5).Radius(radiusPill).Shrink(0).
-		AlignItems(ui.Center).Role(ui.RoleButton).Label(known.Server.Name).Tooltip(tooltip)
-	if pill.Hovered() {
-		pill.Background(colors.glassHover)
-	}
-	if pill.Clicked() {
-		if running || !enabled {
-			a.openLanguageSettings()
-		} else {
-			a.startLSPForDocument(d)
-		}
-	}
-	pill.Children(func() {
-		switch {
-		case starting:
-			chromeIconView(c, symLSP, 11, a.activeAccent(c))
-			ui.Text(c, locales.LspStatusStarting()).FontSize(smallFontSize - 1).TextColor(a.activeAccent(c))
-		case running:
-			ui.Box(c).Size(6, 6).Radius(3).Background(colors.added)
-			ui.Text(c, known.Server.Name).FontSize(smallFontSize - 1).TextColor(colors.text)
-			if d.diagErrors > 0 {
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-					chromeIconView(c, symAlert, 11, colors.removed)
-					ui.Text(c, fmt.Sprintf("%d", d.diagErrors)).FontSize(smallFontSize - 1).FontWeight(500).TextColor(colors.removed)
-				})
+	}, nil)
+	ui.Show(func() bool { return pillMemo.Get().supported }, func() {
+		pill := ui.ButtonBase().Style(
+			style.Height(20),
+			style.Padding(0, 7),
+			style.Gap(5),
+			style.Radius(radiusPill),
+			style.NoShrink(true),
+			style.Align(style.Center),
+			hoverBg(func() style.Color { return a.currentPalette().glassHover }),
+		).Role(ui.RoleButton).Label(func() string { return pillMemo.Get().name }).Tooltip(func() string {
+			st := pillMemo.Get()
+			if st.running || !st.enabled {
+				return locales.LspClickSettings()
 			}
-			if d.diagWarnings > 0 {
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-					chromeIconView(c, symWarning, 11, colors.warning)
-					ui.Text(c, fmt.Sprintf("%d", d.diagWarnings)).FontSize(smallFontSize - 1).FontWeight(500).TextColor(colors.warning)
-				})
+			return locales.LspClickToStart()
+		}).OnClick(func() {
+			st := pillMemo.Peek()
+			if st.running || !st.enabled {
+				a.openLanguageSettings()
+			} else {
+				a.startLSPForDocument(d)
 			}
-		default:
-			tint := colors.muted
-			if !enabled {
-				tint = colors.muted.Alpha(0.55)
-			}
-			chromeIconView(c, symLSP, 11, tint)
-			ui.Text(c, known.Server.Name).FontSize(smallFontSize - 1).TextColor(tint)
-		}
+		})
+		pill.Children(func() {
+			ui.DynamicOn(func() int {
+				st := pillMemo.Get()
+				switch {
+				case st.starting:
+					return 1
+				case st.running:
+					return 2
+				default:
+					return 0
+				}
+			}, func(mode int) {
+				switch mode {
+				case 1:
+					chromeIconBound(symLSP, 11, a.activeAccent)
+					ui.Text(locales.LspStatusStarting()).Style(style.FontSize(smallFontSize-1), style.TextColor(a.activeAccent))
+				case 2:
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(func() style.Color { return a.currentPalette().added }))
+					ui.Text(func() string { return pillMemo.Get().name }).Style(style.FontSize(smallFontSize-1), style.TextColor(func() style.Color { return a.currentPalette().text }))
+					ui.Show(func() bool { return pillMemo.Get().errs > 0 }, func() {
+						ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+							chromeIconBound(symAlert, 11, func() style.Color { return a.currentPalette().removed })
+							ui.Text(func() string { return strconv.Itoa(pillMemo.Get().errs) }).Style(style.FontSize(smallFontSize-1), style.FontWeight(500), style.TextColor(func() style.Color { return a.currentPalette().removed }))
+						})
+					})
+					ui.Show(func() bool { return pillMemo.Get().warnings > 0 }, func() {
+						ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+							chromeIconBound(symWarning, 11, func() style.Color { return a.currentPalette().warning })
+							ui.Text(func() string { return strconv.Itoa(pillMemo.Get().warnings) }).Style(style.FontSize(smallFontSize-1), style.FontWeight(500), style.TextColor(func() style.Color { return a.currentPalette().warning }))
+						})
+					})
+				default:
+					tintFn := func() style.Color {
+						if !pillMemo.Get().enabled {
+							return a.currentPalette().muted.Alpha(0.55)
+						}
+						return a.currentPalette().muted
+					}
+					chromeIconBound(symLSP, 11, tintFn)
+					ui.Text(func() string { return pillMemo.Get().name }).Style(style.FontSize(smallFontSize-1), style.TextColor(tintFn))
+				}
+			})
+		})
 	})
 }

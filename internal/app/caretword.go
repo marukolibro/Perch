@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -35,28 +35,33 @@ type span struct {
 // itself marks those of selected text only.
 func (a *App) markCaretWord(state *editor.State) {
 	first, last := state.VisibleLines()
-	wanted := caretWordState{state: state, version: state.Buffer.Version(), caret: state.Cursor(), first: first, last: last}
+	version := state.Version()
+	caret := state.Cursor()
+	wanted := caretWordState{state: state, version: version, caret: caret, first: first, last: last}
 	if wanted == a.caretWord {
 		return
 	}
 	if previous := a.caretWord.state; previous != nil && previous != state {
 		previous.TextBackgrounds = nil
+		previous.Refresh()
 	}
 	a.caretWord = wanted
-	state.TextBackgrounds = caretWordBackgrounds(state, a.look.code.Occurrence)
+	state.TextBackgrounds = caretWordBackgrounds(state, a.currentLook().code.Occurrence)
+	state.Refresh()
 }
 
 // forgetCaretWord takes the marks away from the editor that shows them.
 func (a *App) forgetCaretWord() {
 	if a.caretWord.state != nil {
 		a.caretWord.state.TextBackgrounds = nil
+		a.caretWord.state.Refresh()
 	}
 	a.caretWord = caretWordState{}
 }
 
 // caretWordBackgrounds returns the fills of the places of the word at the
 // caret in the lines around the view, none while text is selected.
-func caretWordBackgrounds(state *editor.State, color ui.Color) []editor.TextBackground {
+func caretWordBackgrounds(state *editor.State, color s.Color) []editor.TextBackground {
 	selection := state.Selection()
 	if selection.Anchor != selection.Head || len(state.Selections()) != 1 {
 		return nil

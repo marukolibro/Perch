@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	_ "golang.org/x/image/webp" // keep WebP decoding in MyGo 1.0
 	"image"
 	_ "image/gif"  // image.DecodeConfig
 	_ "image/jpeg" // image.DecodeConfig
@@ -19,7 +20,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/marukolibro/Perch/internal/workspace"
 	"github.com/marukolibro/Perch/locales"
@@ -72,6 +75,7 @@ type imageView struct {
 	svgVersion uint64
 	svgLoaded  bool
 	svgFailure error
+	svgEditOff func()
 	// width and height are the picture's pixels, and size its file's bytes.
 	width  int
 	height int
@@ -92,6 +96,10 @@ type imageView struct {
 func (v *imageView) release() {
 	large := v.raster != nil && isLargeImage(v.width, v.height)
 	v.request++
+	if v.svgEditOff != nil {
+		v.svgEditOff()
+		v.svgEditOff = nil
+	}
 	v.raster = nil
 	v.decoded = false
 	v.svgPicture = nil
@@ -308,7 +316,7 @@ func (a *App) openRasterImage(relPath string) {
 		return
 	}
 	d := a.newRasterDocument(relPath, file)
-	a.brief = toast{}
+	a.setBrief(toast{})
 	a.documents = append(a.documents, d)
 	a.attachDocToFocusedPane(d)
 	a.recordRecentFile(relPath)
@@ -319,8 +327,17 @@ func (a *App) openRasterImage(relPath string) {
 // starting its decode.
 func (a *App) newRasterDocument(relPath string, file rasterFile) *document {
 	return &document{
-		path:   relPath,
-		digest: file.digest,
+		path:             relPath,
+		pathSig:          ui.NewSignal(relPath),
+		digest:           file.digest,
+		conflictSig:      ui.NewSignal(conflictNone),
+		markdownViewSig:  ui.NewSignal(markdownPreview),
+		markdownSplitSig: ui.NewSignal(initialSplitPercent),
+		tocOpenSig:       ui.NewSignal(false),
+		anchorSig:        ui.NewSignal(""),
+		blameRevSig:      ui.NewSignal(uint64(0)),
+		imageRevSig:      ui.NewSignal(uint64(0)),
+		diagSig:          ui.NewSignal([2]int{}),
 		image: &imageView{
 			kind:   imageKindRaster,
 			width:  file.width,
@@ -342,10 +359,22 @@ func (a *App) openSVGFile(relPath string) {
 	d := a.newSVGDocument(relPath, file)
 	a.attachDefinitions(d)
 	a.attachEditorMenu(d)
-	a.brief = toast{}
+	a.setBrief(toast{})
 	a.documents = append(a.documents, d)
 	a.attachDocToFocusedPane(d)
 	a.recordRecentFile(relPath)
+}
+
+func (d *document) watchSVGBuffer() {
+	if d.image == nil || d.image.svgEditOff != nil || d.editor == nil {
+		return
+	}
+	d.image.svgEditOff = d.editor.Buffer.OnEdit(func(_, next editor.Snapshot, _ []editor.Change) {
+		if d.image != nil {
+			d.image.size = int64(next.Len())
+		}
+		d.bumpImageRev()
+	})
 }
 
 // newSVGDocument makes an SVG's document, on its preview or its source when it
@@ -353,8 +382,9 @@ func (a *App) openSVGFile(relPath string) {
 func (a *App) newSVGDocument(relPath string, file workspace.TextFile) *document {
 	d := newDocument(a.root, relPath, file)
 	d.image = &imageView{kind: imageKindSVG, size: int64(len(file.Text))}
+	d.watchSVGBuffer()
 	if _, err := d.svgPicture(); err != nil {
-		d.markdownView = markdownSource
+		d.setMarkdownView(markdownSource)
 	}
 	return d
 }
@@ -400,6 +430,7 @@ func (a *App) imageDecoded(d *document, request uint64, decoded decodedRaster, e
 	view.raster = decoded.bitmap
 	view.decoded = true
 	view.width, view.height, view.size = decoded.width, decoded.height, decoded.size
+	d.bumpImageRev()
 }
 
 // reconcileImage follows an image rewritten or removed on disk, keeping the
@@ -408,17 +439,17 @@ func (a *App) imageDecoded(d *document, request uint64, decoded decodedRaster, e
 func (a *App) reconcileImage(d *document) {
 	stamp, err := statImage(a.root, d.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		d.conflict = conflictRemoved
+		d.setConflict(conflictRemoved)
 		return
 	}
 	if err == nil && stamp.sameAs(d.image.stamp) {
-		d.conflict = conflictNone
+		d.setConflict(conflictNone)
 		return
 	}
 	d.image.stamp = stamp
 	file, err := readRaster(a.root, d.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		d.conflict = conflictRemoved
+		d.setConflict(conflictRemoved)
 		return
 	}
 	if err != nil {
@@ -426,11 +457,11 @@ func (a *App) reconcileImage(d *document) {
 		return
 	}
 	if file.digest == d.digest {
-		d.conflict = conflictNone
+		d.setConflict(conflictNone)
 		return
 	}
 	d.digest = file.digest
-	d.conflict = conflictNone
+	d.setConflict(conflictNone)
 	a.startImageDecode(d, file)
 }
 
@@ -469,34 +500,53 @@ func (d *document) svgPicture() (*ui.SVG, error) {
 
 // rasterImageView fills the pane with the picture, scaled down to fit and
 // centered.
-func (a *App) rasterImageView(c *ui.Context, d *document) {
-	if !d.image.decoded {
-		a.imageMessageView(c, locales.ImageOpening())
-		return
-	}
-	a.imagePaneView(c, d.image.raster, d.name())
+func (a *App) rasterImageView(d *document) {
+	ui.Show(func() bool {
+		d.imageRevSig.Get()
+		return d.image != nil && d.image.decoded && d.image.raster != nil
+	}, func() {
+		a.imagePaneView(func() ui.ImageSource {
+			d.imageRevSig.Get()
+			if d.image == nil {
+				return nil
+			}
+			return d.image.raster
+		}, d.name())
+	}, func() {
+		a.imageMessageView(locales.ImageOpening())
+	})
 }
 
 // svgImageView draws the buffer's SVG, or says why it cannot.
-func (a *App) svgImageView(c *ui.Context, d *document) {
-	source, err := d.svgPicture()
-	if err != nil {
-		a.imageMessageView(c, locales.SvgPreviewFailed())
-		return
-	}
-	a.imagePaneView(c, source, d.name())
+func (a *App) svgImageView(d *document) {
+	picMemo := ui.NewMemoFunc(func() *ui.SVG {
+		d.imageRevSig.Get()
+		if d.editor != nil {
+			d.editor.Version()
+		}
+		source, err := d.svgPicture()
+		if err != nil {
+			return nil
+		}
+		return source
+	}, nil)
+	ui.Show(func() bool { return picMemo.Get() != nil }, func() {
+		a.imagePaneView(func() ui.ImageSource { return picMemo.Get() }, d.name())
+	}, func() {
+		a.imageMessageView(locales.SvgPreviewFailed())
+	})
 }
 
 // imagePaneView centers a picture in the document's pane, never enlarging it.
-func (a *App) imagePaneView(c *ui.Context, source ui.ImageSource, label string) {
-	ui.Column(c).Grow(1).FillWidth().Padding(24).Children(func() {
-		ui.Image(c, source).Fit(ui.ScaleDown).Fill().Label(label)
+func (a *App) imagePaneView(sourceFn func() ui.ImageSource, label string) {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(24)).Children(func() {
+		ui.Image(sourceFn).Fit(ui.ScaleDown).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(label)
 	})
 }
 
 // imageMessageView shows a quiet message in place of a picture.
-func (a *App) imageMessageView(c *ui.Context, message string) {
-	ui.Column(c).Grow(1).FillWidth().Center().Padding(0, 24).Children(func() {
-		ui.Text(c, message).TextColor(a.look.palette.muted)
+func (a *App) imageMessageView(message string) {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 24)).Children(func() {
+		ui.Text(message).Style(style.TextColor(func() style.Color { return a.currentPalette().muted }))
 	})
 }

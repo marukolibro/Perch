@@ -6,7 +6,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -44,18 +43,20 @@ const (
 // document is an open file.
 type document struct {
 	// path is relative to the workspace root.
-	path   string
-	editor *editor.State
+	path    string
+	pathSig *ui.Signal[string]
+	editor  *editor.State
 	// image is the preview of an image document, nil for text documents.
 	image *imageView
 	// external marks a read-only file outside the workspace, whose path is
 	// absolute.
 	external bool
-	// focus names the editor's view, to move the keyboard to it.
-	focus ui.Handle
+	// focusEl is the editor's view element, to move the keyboard to it.
+	focusEl ui.Element
 	// digest identifies the disk content the buffer was last in step with.
-	digest   workspace.Digest
-	conflict conflict
+	digest      workspace.Digest
+	conflict    conflict
+	conflictSig *ui.Signal[conflict]
 	// disk is the version on disk during a conflictChanged.
 	disk workspace.TextFile
 
@@ -66,13 +67,17 @@ type document struct {
 
 	// markdownView is the Preview/Source/Split choice for Markdown (and
 	// Preview/Source for SVG).
-	markdownView         int
-	markdownSplitPercent float32
-	tocOpen              bool
+	markdownView     int
+	markdownViewSig  *ui.Signal[int]
+	markdownSplitSig *ui.Signal[float32]
+	tocOpen          bool
+	tocOpenSig       *ui.Signal[bool]
 	// previewScroll keeps the rendered Markdown where it was while the
 	// document shows its source.
-	previewScroll   ui.ScrollState
+	previewScroll   *ui.ScrollState
 	markdownOptions *markdown.Options
+	mdView          *markdown.ViewElement
+	anchorSig       *ui.Signal[string]
 	// previewText holds the rendered source only once a preview has shown,
 	// so that code files keep one copy of their text in memory.
 	previewText string
@@ -80,18 +85,21 @@ type document struct {
 	previewFront   frontMatter
 	previewVersion uint64
 	previewLoaded  bool
-	// htmlParsed keeps the HTML blocks of the preview, which build every
-	// frame, until the text changes.
+	// htmlParsed keeps the HTML blocks of the preview until the text changes.
 	htmlParsed map[string][]htmlblock.Block
 	images     map[string]ui.ImageSource
 	// blame is who last changed each line, while the person asks for it.
-	blame *blameState
+	blame        *blameState
+	blameRevSig  *ui.Signal[uint64]
+	imageRevSig  *ui.Signal[uint64]
+	focusPending bool
 	// LSP diagnostics counts and debounced buffer-sync state.
 	diagErrors      int
 	diagWarnings    int
+	diagSig         *ui.Signal[[2]int]
 	diagSyncVersion uint64
 	diagSyncStarts  uint64
-	diagSyncDue     time.Time
+	diagSyncCancel  func()
 }
 
 func newDocument(root string, relPath string, file workspace.TextFile) *document {
@@ -99,21 +107,84 @@ func newDocument(root string, relPath string, file workspace.TextFile) *document
 	buffer.SetLanguage(editor.LanguageForText(path.Base(relPath), file.Text))
 	dir := filepath.Join(root, filepath.FromSlash(path.Dir(relPath)))
 	return &document{
-		path:            relPath,
-		editor:          &editor.State{Buffer: buffer, Label: relPath, LineHeight: codeLineHeight},
-		digest:          file.Digest,
-		markdownView:    markdownPreview,
-		markdownOptions: &markdown.Options{LoadImage: markdown.FileImages(dir)},
-		htmlParsed:      map[string][]htmlblock.Block{},
-		images:          map[string]ui.ImageSource{},
-		diagSyncVersion: ^uint64(0),
+		path:             relPath,
+		pathSig:          ui.NewSignal(relPath),
+		editor:           &editor.State{Buffer: buffer, Label: relPath, LineHeight: codeLineHeight},
+		digest:           file.Digest,
+		conflictSig:      ui.NewSignal(conflictNone),
+		markdownView:     markdownPreview,
+		markdownViewSig:  ui.NewSignal(markdownPreview),
+		markdownSplitSig: ui.NewSignal(initialSplitPercent),
+		tocOpenSig:       ui.NewSignal(false),
+		previewScroll:    ui.NewScrollState(),
+		markdownOptions:  &markdown.Options{LoadImage: markdown.FileImages(dir)},
+		anchorSig:        ui.NewSignal(""),
+		htmlParsed:       map[string][]htmlblock.Block{},
+		images:           map[string]ui.ImageSource{},
+		blameRevSig:      ui.NewSignal(uint64(0)),
+		imageRevSig:      ui.NewSignal(uint64(0)),
+		diagSig:          ui.NewSignal([2]int{}),
+		diagSyncVersion:  ^uint64(0),
 	}
+}
+
+func (d *document) setPath(p string) {
+	d.path = p
+	if d.pathSig != nil {
+		d.pathSig.Set(p)
+	}
+}
+
+func (d *document) setConflict(c conflict) {
+	d.conflict = c
+	if d.conflictSig != nil {
+		d.conflictSig.Set(c)
+	}
+}
+
+func (d *document) setMarkdownView(mode int) {
+	d.markdownView = mode
+	if d.markdownViewSig != nil {
+		d.markdownViewSig.Set(mode)
+	}
+}
+
+func (d *document) setTocOpen(open bool) {
+	d.tocOpen = open
+	if d.tocOpenSig != nil {
+		d.tocOpenSig.Set(open)
+	}
+}
+
+func (d *document) setDiagCounts(errs int, warnings int) {
+	d.diagErrors = errs
+	d.diagWarnings = warnings
+	if d.diagSig != nil {
+		d.diagSig.Set([2]int{errs, warnings})
+	}
+}
+
+func (d *document) bumpImageRev() {
+	bumpSignal(d.imageRevSig)
+}
+
+func (d *document) bumpBlameRev() {
+	bumpSignal(d.blameRevSig)
+}
+
+func (d *document) focusEditor() {
+	if d.focusEl.Valid() {
+		d.focusEl.Focus()
+		d.focusPending = false
+		return
+	}
+	d.focusPending = true
 }
 
 // newExternalDocument opens a file outside the workspace for reading.
 func newExternalDocument(file string, text workspace.TextFile) *document {
 	d := newDocument(filepath.Dir(file), filepath.Base(file), text)
-	d.path = file
+	d.setPath(file)
 	d.external = true
 	d.editor.ReadOnly = true
 	d.editor.Label = file
@@ -199,13 +270,13 @@ func (d *document) reveal(start editor.Pos, end editor.Pos) {
 	if d.editor == nil {
 		return
 	}
-	d.markdownView = markdownSource
+	d.setMarkdownView(markdownSource)
 	d.editor.GoTo(start)
 	if end != start {
 		buffer := d.editor.Buffer
 		d.editor.Select(buffer.Offset(start), buffer.Offset(end))
 	}
-	d.focus.Focus()
+	d.focusEditor()
 }
 
 // content returns the bytes a save writes, with each line's original ending.
@@ -220,7 +291,7 @@ func (d *document) content() ([]byte, error) {
 // markSaved records that the buffer now matches the disk content of digest.
 func (d *document) markSaved(digest workspace.Digest) {
 	d.digest = digest
-	d.conflict = conflictNone
+	d.setConflict(conflictNone)
 	d.disk = workspace.TextFile{}
 	d.editor.Buffer.MarkSaved()
 }
@@ -232,9 +303,10 @@ func (d *document) reload(file workspace.TextFile) {
 	d.editor.Buffer.Reset(file.Text)
 	d.editor.SetScrollY(scrollY)
 	d.digest = file.Digest
-	d.conflict = conflictNone
+	d.setConflict(conflictNone)
 	d.disk = workspace.TextFile{}
 	if d.image != nil {
 		d.image.size = int64(len(file.Text))
+		d.bumpImageRev()
 	}
 }

@@ -42,16 +42,43 @@ type App struct {
 	root    string
 	branch  string
 
-	entries       map[string]workspace.Entry
-	children      map[string][]string
-	ignored       ignoreMarks
-	tree          ui.OutlineState[string]
-	treeRow       int
-	pendingReveal string
-	sidebarWidth  float32
-	sidebarTab    int
-	sidebarHidden bool
-	windowHidden  bool
+	entries          map[string]workspace.Entry
+	children         map[string][]string
+	ignored          ignoreMarks
+	treeExpanded     *ui.Set[string]
+	treeSelected     *ui.Signal[string]
+	treeRow          int
+	pendingReveal    string
+	pendingRevealSig *ui.Signal[string]
+	sidebarWidth     float32
+	sidebarTab       int
+	sidebarHidden    bool
+	windowHidden     bool
+
+	rootSig           *ui.Signal[string]
+	branchSig         *ui.Signal[string]
+	sidebarWidthSig   *ui.Signal[float32]
+	sidebarTabSig     *ui.Signal[int]
+	sidebarHiddenSig  *ui.Signal[bool]
+	treeVersion       *ui.Signal[uint64]
+	ignoreVersion     *ui.Signal[uint64]
+	gitStatusVersion  *ui.Signal[uint64]
+	docsRevSig        *ui.Signal[uint64]
+	recentCheckedSig  *ui.Signal[bool]
+	recentRevSig      *ui.Signal[uint64]
+	settingsSig       *ui.Signal[settings.Settings]
+	settingsOpenSig   *ui.Signal[bool]
+	settingsPageSig   *ui.Signal[settingsPage]
+	askCloseTabSig    *ui.Signal[bool]
+	askCloseWindowSig *ui.Signal[bool]
+	noticeSig         *ui.Signal[toast]
+	briefSig          *ui.Signal[toast]
+	cliPathSig        *ui.Signal[string]
+	cliCheckedSig     *ui.Signal[bool]
+	shortcutRevSig    *ui.Signal[uint64]
+	langRevSig        *ui.Signal[uint64]
+	updaterRevSig     *ui.Signal[uint64]
+	pathPopoverOpen   *ui.Signal[bool]
 
 	quick   quickOpen
 	outline outlineState
@@ -63,8 +90,8 @@ type App struct {
 	find           findInFiles
 	files          fileTreeState
 	session        sessionState
-	// pathPopover is the open flag of the popover drawn on the current path bar.
-	pathPopover *bool
+	// pathPopover is the open signal of the popover drawn on the current path bar.
+	pathPopover *ui.Signal[bool]
 	// recentProjects are the recent projects the welcome screen lists, known
 	// once recentChecked has been answered.
 	recentProjects []recentProject
@@ -138,25 +165,163 @@ type App struct {
 
 // New returns the app with no folder open.
 func New() *App {
+	defaults := settings.Default()
 	a := &App{
-		entries:      map[string]workspace.Entry{},
-		children:     map[string][]string{},
-		treeRow:      noRow,
-		sidebarWidth: initialSidebarWidth,
-		active:       noDocument,
-		looks:        map[lookKey]*look{},
-		settings:     settings.Default(),
-		trashItem:    mygo.Shell.TrashItem,
-		copyText:     mygo.Clipboard.WriteText,
+		entries:           map[string]workspace.Entry{},
+		children:          map[string][]string{},
+		treeExpanded:      ui.NewSet[string](),
+		treeSelected:      ui.NewSignal(""),
+		pendingRevealSig:  ui.NewSignal(""),
+		treeRow:           noRow,
+		sidebarWidth:      initialSidebarWidth,
+		rootSig:           ui.NewSignal(""),
+		branchSig:         ui.NewSignal(""),
+		sidebarWidthSig:   ui.NewSignal(initialSidebarWidth),
+		sidebarTabSig:     ui.NewSignal(0),
+		sidebarHiddenSig:  ui.NewSignal(false),
+		treeVersion:       ui.NewSignal(uint64(0)),
+		ignoreVersion:     ui.NewSignal(uint64(0)),
+		gitStatusVersion:  ui.NewSignal(uint64(0)),
+		docsRevSig:        ui.NewSignal(uint64(0)),
+		recentCheckedSig:  ui.NewSignal(false),
+		recentRevSig:      ui.NewSignal(uint64(0)),
+		settingsSig:       ui.NewSignalFunc(defaults, nil),
+		settingsOpenSig:   ui.NewSignal(false),
+		settingsPageSig:   ui.NewSignal(settingsAppearance),
+		askCloseTabSig:    ui.NewSignal(false),
+		askCloseWindowSig: ui.NewSignal(false),
+		noticeSig:         ui.NewSignal(toast{}),
+		briefSig:          ui.NewSignal(toast{}),
+		cliPathSig:        ui.NewSignal(""),
+		cliCheckedSig:     ui.NewSignal(false),
+		shortcutRevSig:    ui.NewSignal(uint64(0)),
+		langRevSig:        ui.NewSignal(uint64(0)),
+		updaterRevSig:     ui.NewSignal(uint64(0)),
+		pathPopoverOpen:   ui.NewSignal(false),
+		active:            noDocument,
+		looks:             map[lookKey]*look{},
+		settings:          defaults,
+		trashItem:         mygo.Shell.TrashItem,
+		copyText:          mygo.Clipboard.WriteText,
 	}
 	a.post = func(action func()) { a.window.Update(action) }
 	a.after = func(time.Duration, func()) {}
 	a.session.init()
 	a.panes.reset()
+	a.review.initSignals()
+	a.history.initSignals()
+	a.find.initSignals()
+	a.files.initSignals()
+	a.quick.initSignals()
+	a.outline.initSignals()
+	a.projectSymbols.initSignals()
+	a.references.initSignals()
+	a.breadcrumb.initSignals()
+	a.definition.initSignals()
+	a.folderList.initSignals()
+	a.languages.initSignals()
+	a.shortcutEdit.initSignals()
+	a.fileHistory.initSignals()
 	language := ""
 	a.chosenLanguage = func() string { return language }
 	a.setLanguage = func(tag string) { language = tag }
 	return a
+}
+
+func (a *App) setRoot(root string) {
+	a.root = root
+	a.rootSig.Set(root)
+}
+
+func (a *App) setBranch(branch string) {
+	a.branch = branch
+	a.branchSig.Set(branch)
+}
+
+func (a *App) setSidebarWidth(w float32) {
+	a.sidebarWidth = w
+	a.sidebarWidthSig.Set(w)
+}
+
+func (a *App) setSidebarTab(tab int) {
+	a.sidebarTab = tab
+	a.sidebarTabSig.Set(tab)
+}
+
+func (a *App) setSidebarHidden(hidden bool) {
+	a.sidebarHidden = hidden
+	a.sidebarHiddenSig.Set(hidden)
+}
+
+func (a *App) setSettingsOpen(open bool) {
+	a.settingsOpen = open
+	a.settingsOpenSig.Set(open)
+}
+
+func (a *App) setSettingsPage(page settingsPage) {
+	a.settingsPage = page
+	a.settingsPageSig.Set(page)
+}
+
+func (a *App) setAskCloseTab(open bool) {
+	a.askCloseTab = open
+	a.askCloseTabSig.Set(open)
+}
+
+func (a *App) setAskCloseWindow(open bool) {
+	a.askCloseWindow = open
+	a.askCloseWindowSig.Set(open)
+}
+
+func (a *App) setNotice(t toast) {
+	a.notice = t
+	a.noticeSig.Set(t)
+}
+
+func (a *App) setBrief(t toast) {
+	a.brief = t
+	a.briefSig.Set(t)
+}
+
+func (a *App) setCLIStatus(path string, checked bool) {
+	a.cliPath = path
+	a.cliChecked = checked
+	a.cliPathSig.Set(path)
+	a.cliCheckedSig.Set(checked)
+}
+
+func (a *App) setRecentProjects(projects []recentProject, checked bool) {
+	a.recentProjects = projects
+	a.recentChecked = checked
+	a.recentCheckedSig.Set(checked)
+	bumpSignal(a.recentRevSig)
+}
+
+func bumpSignal(sig *ui.Signal[uint64]) {
+	if sig != nil {
+		sig.Update(func(v uint64) uint64 { return v + 1 })
+	}
+}
+
+func (a *App) setPendingReveal(relPath string) {
+	a.pendingReveal = relPath
+	a.pendingRevealSig.Set(relPath)
+}
+
+func (a *App) bumpDocs() {
+	bumpSignal(a.docsRevSig)
+}
+
+func (a *App) bumpTree() {
+	bumpSignal(a.treeVersion)
+}
+
+func (a *App) bumpIgnore() {
+	bumpSignal(a.ignoreVersion)
+}
+
+func (a *App) bumpGitStatus() {
+	bumpSignal(a.gitStatusVersion)
 }
 
 // loadFolder makes root the workspace, closing the documents of the last one.
@@ -173,6 +338,7 @@ func (a *App) loadFolder(root string) error {
 	a.closeOutline()
 	a.clearBreadcrumb()
 	a.folderList = folderListState{}
+	a.folderList.initSignals()
 	a.closeProjectSymbols()
 	a.stopSearch()
 	a.stopChanges()
@@ -180,23 +346,23 @@ func (a *App) loadFolder(root string) error {
 	a.stopIgnoreMarks()
 	a.stopTreeStatus()
 	a.stopFileHistory()
-	a.find = findInFiles{chosen: noRow}
-	a.files = fileTreeState{input: a.files.input}
-	a.sidebarWidth = initialSidebarWidth
-	a.sidebarTab = sidebarFiles
-	a.sidebarHidden = false
-	a.root = absolute
-	a.branch = readGitBranch(absolute)
+	a.find.reset()
+	a.files.reset()
+	a.setSidebarWidth(initialSidebarWidth)
+	a.setSidebarTab(sidebarFiles)
+	a.setSidebarHidden(false)
+	a.setRoot(absolute)
+	a.setBranch(readGitBranch(absolute))
 	a.entries = map[string]workspace.Entry{}
 	a.children = map[string][]string{}
 	a.fileIcons = fileIconCache{}
-	a.tree = ui.OutlineState[string]{}
-	a.treeRow = noRow
-	a.pendingReveal = ""
+	a.treeExpanded.Clear()
+	a.treeSelected.Set("")
+	a.setPendingReveal("")
 	a.closingDocument = nil
 	a.pendingClose = nil
-	a.askCloseTab = false
-	a.askCloseWindow = false
+	a.setAskCloseTab(false)
+	a.setAskCloseWindow(false)
 	a.closeConfirmed = false
 	a.closedTabs = nil
 	a.recentFiles = nil
@@ -204,8 +370,12 @@ func (a *App) loadFolder(root string) error {
 	a.active = noDocument
 	a.panes.reset()
 	a.caretWord = caretWordState{}
-	a.notice = toast{}
-	a.brief = toast{}
+	a.setNotice(toast{})
+	a.setBrief(toast{})
+	a.bumpTree()
+	a.bumpIgnore()
+	a.bumpGitStatus()
+	a.bumpDocs()
 	a.restoreSession()
 	return nil
 }
@@ -217,7 +387,7 @@ func (a *App) childPaths(dir string) []string {
 	}
 	entries, err := workspace.ListDir(a.root, dir)
 	if err != nil {
-		a.notice = toast{title: locales.FolderReadFailed(), detail: err.Error()}
+		a.setNotice(toast{title: locales.FolderReadFailed(), detail: err.Error()})
 		a.children[dir] = nil
 		return nil
 	}
@@ -242,7 +412,7 @@ func (a *App) openFile(relPath string) {
 	if index != noDocument {
 		a.attachDocToFocusedPane(a.documents[index])
 		a.recordRecentFile(relPath)
-		a.brief = toast{}
+		a.setBrief(toast{})
 		return
 	}
 	switch imageKindOf(relPath) {
@@ -258,17 +428,18 @@ func (a *App) openFile(relPath string) {
 		a.tell(openFailure(relPath, err))
 		return
 	}
-	a.brief = toast{}
+	a.setBrief(toast{})
 	d := newDocument(a.root, relPath, file)
 	a.attachMarkdownActions(d)
 	a.attachDefinitions(d)
 	a.attachEditorMenu(d)
 	if a.settings.MarkdownView == settings.MarkdownSource {
-		d.markdownView = markdownSource
+		d.setMarkdownView(markdownSource)
 	}
 	a.documents = append(a.documents, d)
 	a.attachDocToFocusedPane(d)
 	a.recordRecentFile(relPath)
+	a.bumpDocs()
 }
 
 // openAt shows a file with the range from start to end selected.
@@ -308,23 +479,24 @@ func (a *App) openFileAtLine(relPath string, line int, col int) {
 // dismissOverlaysForOpen clears popovers and modals so a file opened from the
 // CLI or OS is immediately visible.
 func (a *App) dismissOverlaysForOpen() {
-	a.settingsOpen = false
-	a.files.open = false
+	a.setSettingsOpen(false)
+	a.files.setOpen(false)
 	a.hideQuickOpen()
 	a.closeOutline()
 	a.closeProjectSymbols()
 	a.closeReferences()
 	if a.pathPopover != nil {
-		*a.pathPopover = false
+		a.pathPopover.Set(false)
 	}
 	for _, leaf := range a.panes.leaves() {
-		leaf.tabsMenu = false
+		leaf.setTabsMenu(false)
 	}
 }
 
 // refreshWindow asks the native window to redraw after state changes made on
 // the main thread outside an input event.
 func (a *App) refreshWindow() {
+	bumpSignal(a.updaterRevSig)
 	if a.window != nil {
 		a.window.Update(func() {})
 	}
@@ -379,7 +551,7 @@ func (a *App) saveActive() {
 		return
 	}
 	if err := a.save(d); err != nil {
-		a.notice = saveFailure(d.name(), err)
+		a.setNotice(saveFailure(d.name(), err))
 	}
 }
 
@@ -391,7 +563,7 @@ func (a *App) saveAll() bool {
 			continue
 		}
 		if err := a.save(d); err != nil {
-			a.notice = saveFailure(d.name(), err)
+			a.setNotice(saveFailure(d.name(), err))
 			saved = false
 		}
 	}
@@ -403,15 +575,15 @@ func (a *App) saveAll() bool {
 func (a *App) closeActiveTab() {
 	switch {
 	case a.askCloseWindow:
-		a.askCloseWindow = false
+		a.setAskCloseWindow(false)
 	case a.askCloseTab:
-		a.askCloseTab = false
+		a.setAskCloseTab(false)
 		a.closingDocument = nil
 		a.pendingClose = nil
 	case a.files.open:
-		a.files.open = false
+		a.files.setOpen(false)
 	case a.settingsOpen:
-		a.settingsOpen = false
+		a.setSettingsOpen(false)
 	case a.root != "" && a.references.open:
 		a.closeReferences()
 	case a.root != "" && a.projectSymbols.open:
@@ -424,8 +596,8 @@ func (a *App) closeActiveTab() {
 		a.closeChange()
 	case a.showsCommit():
 		a.closeCommit()
-	case a.pathPopover != nil && *a.pathPopover:
-		*a.pathPopover = false
+	case a.pathPopover != nil && a.pathPopover.Peek():
+		a.pathPopover.Set(false)
 	default:
 		pane := a.focusedPane()
 		if pane.activeDoc() == nil {
@@ -455,11 +627,12 @@ func (a *App) closeTabUnrecorded(d *document) {
 		a.panes.reset()
 		a.active = noDocument
 	}
-	a.treeRow = noRow
+	a.treeSelected.Set("")
 	a.notifyDocumentClosed(d)
 	if d.image != nil {
 		d.image.release()
 	}
+	a.bumpDocs()
 }
 
 // activeAfterClose returns the tab to show after the tab at closed went away.
@@ -477,12 +650,12 @@ func activeAfterClose(active int, closed int, remaining int) int {
 func (a *App) keepMine(d *document) {
 	data, err := d.content()
 	if err != nil {
-		a.notice = saveFailure(d.name(), err)
+		a.setNotice(saveFailure(d.name(), err))
 		return
 	}
 	digest, err := workspace.OverwriteText(a.root, d.path, data)
 	if err != nil {
-		a.notice = saveFailure(d.name(), err)
+		a.setNotice(saveFailure(d.name(), err))
 		return
 	}
 	d.markSaved(digest)
@@ -531,31 +704,31 @@ func (a *App) reconcile(d *document) {
 	}
 	file, err := workspace.ReadText(a.root, d.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		d.conflict = conflictRemoved
+		d.setConflict(conflictRemoved)
 		return
 	}
 	if err != nil {
-		a.notice = toast{title: locales.FileReadFailed(d.name()), detail: err.Error()}
+		a.setNotice(toast{title: locales.FileReadFailed(d.name()), detail: err.Error()})
 		return
 	}
 	if d.isSVG() {
 		d.image.size = int64(len(file.Text))
 	}
 	if file.Digest == d.digest {
-		d.conflict = conflictNone
+		d.setConflict(conflictNone)
 		d.disk = workspace.TextFile{}
 		return
 	}
 	data, err := d.content()
 	if err != nil {
-		a.notice = toast{title: locales.FileReadFailed(d.name()), detail: err.Error()}
+		a.setNotice(toast{title: locales.FileReadFailed(d.name()), detail: err.Error()})
 		return
 	}
 	switch {
 	case workspace.DigestOf(data) == file.Digest:
 		d.markSaved(file.Digest)
 	case d.modified():
-		d.conflict = conflictChanged
+		d.setConflict(conflictChanged)
 		d.disk = file
 	default:
 		d.reload(file)
@@ -603,7 +776,7 @@ func (a *App) watchEnded(ctx context.Context, root string, err error) {
 		return
 	}
 	a.window.Update(func() {
-		a.notice = toast{title: locales.LiveUpdatesStopped(), detail: fmt.Sprintf("%s: %v", root, err)}
+		a.setNotice(toast{title: locales.LiveUpdatesStopped(), detail: fmt.Sprintf("%s: %v", root, err)})
 	})
 }
 

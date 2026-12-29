@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -113,7 +114,7 @@ func (a *App) hoverAnswered(d *document, request editor.HoverRequest, server lsp
 	}
 	start, end := hoverSpan(d, request.Offset, hover.Range)
 	options := a.hoverOptions()
-	d.editor.ShowHover(start, end, "", func(c *ui.Context) { hoverCardView(c, text, options) })
+	d.editor.ShowHover(start, end, "", func() { hoverCardView(text, options) })
 }
 
 // hoverSpan returns the text a hover is about: the range the server names, or
@@ -132,9 +133,10 @@ func hoverSpan(d *document, offset int, span *lsp.Range) (int, int) {
 // hoverOptions returns how hovers render in the current look, made again
 // when the look changes.
 func (a *App) hoverOptions() *markdown.Options {
-	if a.hover.options == nil || a.hover.theme != a.look.hover {
-		a.hover.options = &markdown.Options{Theme: a.look.hover, WrapCode: true, CodeBlock: hoverCodeView}
-		a.hover.theme = a.look.hover
+	hoverTheme := a.currentLook().hover
+	if a.hover.options == nil || a.hover.theme != hoverTheme {
+		a.hover.options = &markdown.Options{Theme: hoverTheme, WrapCode: true, CodeBlock: hoverCodeView}
+		a.hover.theme = hoverTheme
 	}
 	return a.hover.options
 }
@@ -142,13 +144,13 @@ func (a *App) hoverOptions() *markdown.Options {
 // hoverCodeView shows a hover's code as signatures read: highlighted, without
 // the language and copy button of a document's code blocks, as the hover's
 // text is selectable already.
-func hoverCodeView(c *ui.Context, block *markdown.CodeBlockView) {
-	block.Body(c)
+func hoverCodeView(block *markdown.CodeBlockView) {
+	block.Body()
 }
 
 // hoverCardView shows a hover's Markdown, scrolling when it is long.
-func hoverCardView(c *ui.Context, text string, options *markdown.Options) {
-	ui.Scroll(c).MaxWidth(hoverMaxWidth).MaxHeight(hoverMaxHeight).Children(func() {
-		markdown.View(c, text, options).FillWidth()
+func hoverCardView(text string, options *markdown.Options) {
+	ui.ScrollView().Style(s.MaxWidth(hoverMaxWidth), s.MaxHeight(hoverMaxHeight)).Children(func() {
+		markdown.View(text, options).Style(s.Width(s.Fill))
 	})
 }

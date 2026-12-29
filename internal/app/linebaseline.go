@@ -28,6 +28,7 @@ func (a *App) followLineBaseline(d *document) {
 	}
 	if previous := r.baselineKey.document; previous != nil && previous != d && previous.editor != nil {
 		previous.editor.DiffBase = nil
+		previous.editor.Refresh()
 	}
 	r.baselineKey = wanted
 	if r.store == nil || d.editor == nil || d.external {
@@ -51,7 +52,9 @@ func (a *App) lineBaselineRead(key lineBaselineKey, baseline review.Baseline, er
 	}
 	if !baseline.Known {
 		key.document.editor.DiffBase = nil
+		key.document.editor.Refresh()
 		return
 	}
 	key.document.editor.DiffBase = editor.NewBuffer(baseline.Text)
+	key.document.editor.Refresh()
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -31,9 +32,70 @@ type quickOpen struct {
 	matches  []search.PathMatch
 	chosen   int
 	failure  string
-	list     ui.ListState
-	input    ui.Handle
+	inputEl  ui.Element
+	listEl   *ui.ListElement[indexedPathMatch, string]
 	cancel   context.CancelFunc
+
+	openSig   *ui.Signal[bool]
+	querySig  *ui.Signal[string]
+	chosenSig *ui.Signal[int]
+	revSig    *ui.Signal[uint64]
+}
+
+type indexedPathMatch struct {
+	index int
+	match search.PathMatch
+}
+
+func (q *quickOpen) initSignals() {
+	if q.openSig == nil {
+		q.openSig = ui.NewSignal(q.open)
+	}
+	if q.querySig == nil {
+		q.querySig = ui.NewSignal(q.query)
+	}
+	if q.chosenSig == nil {
+		q.chosenSig = ui.NewSignal(q.chosen)
+	}
+	if q.revSig == nil {
+		q.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (q *quickOpen) bump() {
+	q.initSignals()
+	q.revSig.Set(q.revSig.Peek() + 1)
+}
+
+func (q *quickOpen) setOpen(open bool) {
+	q.initSignals()
+	q.open = open
+	q.openSig.Set(open)
+	q.bump()
+}
+
+func (q *quickOpen) setChosen(index int) {
+	q.initSignals()
+	q.chosen = index
+	q.chosenSig.Set(index)
+}
+
+func (q *quickOpen) reset() {
+	if q.cancel != nil {
+		q.cancel()
+		q.cancel = nil
+	}
+	q.initSignals()
+	q.lineOnly = false
+	q.query = ""
+	q.querySig.Set("")
+	q.loaded = false
+	q.listing = search.Listing{}
+	q.matches = nil
+	q.failure = ""
+	q.listEl = nil
+	q.setChosen(0)
+	q.setOpen(false)
 }
 
 // showGoToLine opens the finder in line-jump mode for the active text file.
@@ -44,8 +106,11 @@ func (a *App) showGoToLine() {
 	}
 	a.closeOutline()
 	a.hideQuickOpen()
-	a.quick = quickOpen{open: true, lineOnly: true}
-	a.quick.input.Focus()
+	a.quick.lineOnly = true
+	a.quick.setOpen(true)
+	if a.quick.inputEl.Valid() {
+		a.quick.inputEl.Focus()
+	}
 }
 
 // showQuickOpen opens the finder and lists the workspace's files. The goroutine
@@ -57,8 +122,11 @@ func (a *App) showQuickOpen() {
 	a.closeOutline()
 	a.hideQuickOpen()
 	ctx, cancel := context.WithCancel(context.Background())
-	a.quick = quickOpen{open: true, cancel: cancel}
-	a.quick.input.Focus()
+	a.quick.cancel = cancel
+	a.quick.setOpen(true)
+	if a.quick.inputEl.Valid() {
+		a.quick.inputEl.Focus()
+	}
 	root := a.root
 	go func() {
 		listing, err := search.ListFiles(ctx, root)
@@ -75,6 +143,7 @@ func (a *App) quickOpenListed(listing search.Listing, err error) {
 	if err != nil {
 		slog.Warn("list files", "root", a.root, "error", err)
 		a.quick.failure = locales.ListFilesFailed()
+		a.quick.bump()
 		return
 	}
 	a.quick.listing = listing
@@ -83,30 +152,33 @@ func (a *App) quickOpenListed(listing search.Listing, err error) {
 
 // hideQuickOpen closes the finder and lets go of its file list.
 func (a *App) hideQuickOpen() {
-	if a.quick.cancel != nil {
-		a.quick.cancel()
-	}
-	a.quick = quickOpen{}
+	a.quick.reset()
 }
 
 func (a *App) rankQuickOpen() {
-	if a.quick.lineOnly {
-		a.quick.matches = nil
-		a.quick.chosen = 0
+	q := &a.quick
+	q.querySig.Set(q.query)
+	if q.lineOnly {
+		q.matches = nil
+		q.setChosen(0)
+		q.bump()
 		return
 	}
-	target := search.ParseTarget(a.quick.query)
+	target := search.ParseTarget(q.query)
 	if strings.TrimSpace(target.Path) == "" {
 		activePath := ""
 		if d := a.activeDocument(); d != nil && !d.external {
 			activePath = d.path
 		}
-		a.quick.matches = recentFirstMatches(a.quick.listing.Paths, a.recentFiles, activePath, quickOpenLimit)
+		q.matches = recentFirstMatches(q.listing.Paths, a.recentFiles, activePath, quickOpenLimit)
 	} else {
-		a.quick.matches = search.RankPaths(a.quick.listing.Paths, target.Path, quickOpenLimit)
+		q.matches = search.RankPaths(q.listing.Paths, target.Path, quickOpenLimit)
 	}
-	a.quick.chosen = 0
-	a.quick.list.ScrollTo(0, ui.Start)
+	q.setChosen(0)
+	if q.listEl != nil {
+		q.listEl.ScrollTo(0, s.Start)
+	}
+	q.bump()
 }
 
 // recentFirstMatches orders recently visited workspace files ahead of the
@@ -167,8 +239,11 @@ func (a *App) moveQuickOpenChoice(step int) {
 	if count == 0 {
 		return
 	}
-	a.quick.chosen = (a.quick.chosen + step + count) % count
-	a.quick.list.ScrollIntoView(a.quick.chosen)
+	next := (a.quick.chosen + step + count) % count
+	a.quick.setChosen(next)
+	if a.quick.listEl != nil {
+		a.quick.listEl.ScrollTo(next, s.Center)
+	}
 }
 
 // acceptQuickOpen goes to what the query names: a line of the current file
@@ -231,7 +306,7 @@ func (a *App) openQuickOpenMatch(index int) {
 	}
 	a.chooseTab(a.active)
 	if !d.showsPreview() && d.editor != nil {
-		d.focus.Focus()
+		d.focusEditor()
 	}
 }
 
@@ -240,60 +315,85 @@ func lineStart(line int) editor.Pos {
 	return editor.Pos{Line: line - 1}
 }
 
-func (a *App) quickOpenView(c *ui.Context) {
-	if !a.quick.open {
-		return
-	}
-	a.finderPanel(c, &a.quick.open, func() { a.quickOpenContent(c) })
-	if !a.quick.open {
-		a.hideQuickOpen()
-	}
-}
-
-func (a *App) quickOpenContent(c *ui.Context) {
-	colors := a.look.palette
-	finderMoveShortcuts(c, a.moveQuickOpenChoice)
-	openInSplit := !a.quick.lineOnly && c.Shortcut(ui.Cmd, ui.KeyEnter)
-	submitted := false
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Padding(13, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			input := ui.TextInputBase(c, &a.quick.query).Bind(&a.quick.input).Grow(1).FontSize(15).
-				Placeholder(a.quickOpenPlaceholder()).Label(locales.GoToFile())
-			if input.Changed() {
-				a.rankQuickOpen()
-			}
-			submitted = input.Submitted()
-			if !a.quick.lineOnly && len(a.quick.matches) > 0 {
-				ui.Text(c, locales.QuickOpenSplitHint()).FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0)
-			}
-		})
-		ui.Box(c).FillWidth().Height(1).Background(colors.border)
-		a.quickOpenResults(c)
-	})
-	switch {
-	case openInSplit:
-		a.openQuickOpenMatchInSplit(a.quick.chosen, axisHorizontal)
-	case submitted:
-		a.acceptQuickOpen()
-	}
-}
-
-func (a *App) quickOpenResults(c *ui.Context) {
-	q := &a.quick
-	if message := a.quickOpenMessage(); message != "" {
-		a.finderNote(c, message, "")
-		return
-	}
-	q.list.Key = func(row int) any { return q.matches[row].Path }
-	clicked := noRow
-	ui.List(c, &q.list, len(q.matches), func(row int) {
-		if a.quickOpenRow(c, row) {
-			clicked = row
+func (a *App) quickOpenView() {
+	ui.Watch(a.quick.openSig.Get, func(open bool, prev bool) {
+		if !open && prev && a.quick.open {
+			a.hideQuickOpen()
 		}
-	}).FillWidth().Height(finderHeightFor(len(q.matches))).Padding(finderListInset)
-	if clicked != noRow {
-		a.openQuickOpenMatch(clicked)
-	}
+	})
+	a.finderPanel(a.quick.openSig, func() { a.quickOpenContent() })
+}
+
+func (a *App) quickOpenContent() {
+	finderMoveShortcuts(a.moveQuickOpenChoice)
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() {
+		if !a.quick.lineOnly {
+			a.openQuickOpenMatchInSplit(a.quick.chosen, axisHorizontal)
+		}
+	})
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(13, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			input := ui.TextInputBase(a.quick.querySig).
+				Placeholder(func() string {
+					a.quick.revSig.Get()
+					return a.quickOpenPlaceholder()
+				}).
+				OnChange(func() {
+					a.quick.query = a.quick.querySig.Peek()
+					a.rankQuickOpen()
+				}).
+				OnSubmit(func() {
+					a.acceptQuickOpen()
+				})
+			input.Ref(&a.quick.inputEl)
+			input.Label(locales.GoToFile()).AutoFocus().Style(s.Grow(1), s.FontSize(15))
+			ui.Show(func() bool {
+				a.quick.revSig.Get()
+				return !a.quick.lineOnly && len(a.quick.matches) > 0
+			}, func() {
+				ui.Text(locales.QuickOpenSplitHint()).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.NoShrink(true),
+				)
+			})
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentPalette().border }))
+		a.quickOpenResults()
+	})
+}
+
+func (a *App) quickOpenResults() {
+	q := &a.quick
+	ui.DynamicOn(func() string {
+		q.revSig.Get()
+		return a.quickOpenMessage()
+	}, func(message string) {
+		if message != "" {
+			a.finderNote(message, "")
+			return
+		}
+		list := ui.List(func() []indexedPathMatch {
+			q.revSig.Get()
+			out := make([]indexedPathMatch, len(q.matches))
+			for i, m := range q.matches {
+				out[i] = indexedPathMatch{index: i, match: m}
+			}
+			return out
+		}, func(it indexedPathMatch) string {
+			return it.match.Path
+		}, func(it indexedPathMatch, _ ui.ListRow) {
+			a.quickOpenRow(it.index, it.match)
+		}).Style(
+			s.Width(s.Fill),
+			s.Height(func() s.Length {
+				q.revSig.Get()
+				return s.Px(finderHeightFor(len(q.matches)))
+			}),
+			s.Padding(finderListInset),
+		)
+		q.listEl = list
+	})
 }
 
 func (a *App) quickOpenPlaceholder() string {
@@ -341,22 +441,30 @@ func (a *App) quickOpenMessage() string {
 	}
 }
 
-// quickOpenRow builds a row of the finder and reports a click on it.
-func (a *App) quickOpenRow(c *ui.Context, index int) bool {
-	colors := a.look.palette
-	match := a.quick.matches[index]
+// quickOpenRow builds a row of the finder.
+func (a *App) quickOpenRow(index int, match search.PathMatch) {
 	name := path.Base(match.Path)
 	dir := path.Dir(match.Path)
-	row := a.finderRow(c, a.quick.chosen, index)
-	clicked := row.Clicked()
-	row.Children(func() {
-		a.fileIconView(c, match.Path, iconFontSize)
-		markedText(c, name, marksFrom(match.Positions, len(match.Path)-len(name)), colors.text, colors.accent)
+	row := a.finderRow(a.quick.chosenSig.Get, index)
+	row.OnClick(func() {
+		a.openQuickOpenMatch(index)
+	}).Children(func() {
+		a.fileIconView(match.Path, iconFontSize)
+		markedText(
+			name,
+			marksFrom(match.Positions, len(match.Path)-len(name)),
+			func() s.Color { return a.currentPalette().text },
+			func() s.Color { return a.currentPalette().accent },
+		)
 		if dir != "." {
-			ui.Text(c, dir).FontSize(smallFontSize).TextColor(colors.muted).MaxLines(1).Shrink(1)
+			ui.Text(dir).Style(
+				s.FontSize(smallFontSize),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.MaxLines(1),
+				s.Shrink(1),
+			)
 		}
 	})
-	return clicked
 }
 
 // marksFrom returns the positions at or after offset, relative to it.
@@ -377,22 +485,25 @@ type textMark struct {
 }
 
 // markedText shows text on one line with its marked runs colored and bold.
-func markedText(c *ui.Context, text string, marks []textMark, color ui.Color, markColor ui.Color) {
-	ui.RichText(c, markedSpans(text, joinMarks(marks), color, markColor)...).MaxLines(1).Shrink(1)
+func markedText(text string, marks []textMark, colorFn func() s.Color, markColorFn func() s.Color) {
+	joined := joinMarks(marks)
+	ui.Spans(func() []ui.Span {
+		return markedSpans(text, joined, colorFn(), markColorFn())
+	}).Style(s.MaxLines(1), s.Shrink(1))
 }
 
-func markedSpans(text string, marks []textMark, color ui.Color, markColor ui.Color) []ui.Span {
+func markedSpans(text string, marks []textMark, color s.Color, markColor s.Color) []ui.Span {
 	spans := make([]ui.Span, 0, 2*len(marks)+1)
 	at := 0
 	for _, mark := range marks {
 		if mark.start > at {
-			spans = append(spans, ui.Span{Text: text[at:mark.start], Color: color})
+			spans = append(spans, ui.Span{Text: text[at:mark.start], Style: s.TextColor(color)})
 		}
-		spans = append(spans, ui.Span{Text: text[mark.start:mark.end], Color: markColor, Weight: markedTextWeight})
+		spans = append(spans, ui.Span{Text: text[mark.start:mark.end], Style: s.Of(s.TextColor(markColor), s.FontWeight(s.Weight(markedTextWeight)))})
 		at = mark.end
 	}
 	if at < len(text) {
-		spans = append(spans, ui.Span{Text: text[at:], Color: color})
+		spans = append(spans, ui.Span{Text: text[at:], Style: s.TextColor(color)})
 	}
 	return spans
 }

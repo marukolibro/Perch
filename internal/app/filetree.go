@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"io/fs"
+	"math"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -44,12 +46,68 @@ type fileTreeState struct {
 	open    bool
 	name    string
 	failure string
-	input   ui.Handle
+	inputEl ui.Element
 	// selectName selects the prefilled name once the field has the keyboard,
 	// so that typing replaces it.
 	selectName bool
 	// unsaved counts the open tabs with edits that a trash would discard.
 	unsaved int
+
+	openSig    *ui.Signal[bool]
+	nameSig    *ui.Signal[string]
+	failureSig *ui.Signal[string]
+	revSig     *ui.Signal[uint64]
+}
+
+func (f *fileTreeState) initSignals() {
+	if f.openSig == nil {
+		f.openSig = ui.NewSignal(f.open)
+	}
+	if f.nameSig == nil {
+		f.nameSig = ui.NewSignal(f.name)
+	}
+	if f.failureSig == nil {
+		f.failureSig = ui.NewSignal(f.failure)
+	}
+	if f.revSig == nil {
+		f.revSig = ui.NewSignal[uint64](0)
+	}
+}
+
+func (f *fileTreeState) bump() {
+	f.initSignals()
+	f.revSig.Set(f.revSig.Peek() + 1)
+}
+
+func (f *fileTreeState) setOpen(open bool) {
+	f.initSignals()
+	f.open = open
+	f.openSig.Set(open)
+	f.bump()
+}
+
+func (f *fileTreeState) setName(name string) {
+	f.initSignals()
+	f.name = name
+	f.nameSig.Set(name)
+}
+
+func (f *fileTreeState) setFailure(failure string) {
+	f.initSignals()
+	f.failure = failure
+	f.failureSig.Set(failure)
+}
+
+func (f *fileTreeState) reset() {
+	f.initSignals()
+	f.action = fileActionNone
+	f.target = ""
+	f.isDir = false
+	f.selectName = false
+	f.unsaved = 0
+	f.setOpen(false)
+	f.setName("")
+	f.setFailure("")
 }
 
 var (
@@ -123,41 +181,42 @@ func mustMenuIcon(icon *ui.SVG) *mygo.MenuIcon {
 func (a *App) fileMenu(m *ui.Menu, target string) {
 	icons := menuIcons()
 	if target != "." && !a.entries[target].IsDir {
-		if m.Item(locales.OpenInSplitRight()).Chosen() {
+		m.Item(locales.OpenInSplitRight()).OnClick(func() {
 			a.openFileInSplit(target, axisHorizontal)
-		}
-		if m.Item(locales.OpenInSplitDown()).Chosen() {
+		})
+		m.Item(locales.OpenInSplitDown()).OnClick(func() {
 			a.openFileInSplit(target, axisVertical)
-		}
+		})
 		m.Separator()
 	}
-	if m.Item(locales.FileMenuNewFile()).Icon(icons.newFile).Chosen() {
+	m.Item(locales.FileMenuNewFile()).Icon(icons.newFile).OnClick(func() {
 		a.startCreate(fileActionNewFile, target)
-	}
-	if m.Item(locales.FileMenuNewFolder()).Icon(icons.newFolder).Chosen() {
+	})
+	m.Item(locales.FileMenuNewFolder()).Icon(icons.newFolder).OnClick(func() {
 		a.startCreate(fileActionNewFolder, target)
-	}
+	})
 	m.Separator()
-	if m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).Chosen() {
+	m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
 		a.copyText(a.fullPath(target))
+	})
+	if target != "." {
+		m.Item(locales.FileMenuCopyRelativePath()).Icon(icons.copyLink).OnClick(func() {
+			a.copyText(target)
+		})
 	}
-	if target != "." && m.Item(locales.FileMenuCopyRelativePath()).Icon(icons.copyLink).Chosen() {
-		a.copyText(target)
-	}
-	if m.Item(revealLabel(runtime.GOOS)).Icon(icons.reveal).Chosen() {
+	m.Item(revealLabel(runtime.GOOS)).Icon(icons.reveal).OnClick(func() {
 		a.revealInFolder(target)
-	}
+	})
 	if target == "." {
 		return
 	}
 	m.Separator()
-	if m.Item(locales.FileMenuRename()).Icon(icons.rename).Chosen() {
+	m.Item(locales.FileMenuRename()).Icon(icons.rename).OnClick(func() {
 		a.startRename(target)
-	}
-	trash := m.Item(locales.FileMenuTrash()).Icon(icons.trash).IconColor(a.look.palette.danger).Danger()
-	if trash.Chosen() {
+	})
+	m.Item(locales.FileMenuTrash()).Icon(icons.trash).IconColor(a.currentPalette().danger).Danger().OnClick(func() {
 		a.askTrash(target)
-	}
+	})
 }
 
 // fullPath returns where a path relative to the workspace is on the machine.
@@ -204,24 +263,31 @@ func (a *App) startCreate(action fileAction, target string) {
 
 // fileTreeToolbarView builds the buttons over the file tree: new items go in
 // the chosen folder, or beside the chosen file, or at the top.
-func (a *App) fileTreeToolbarView(c *ui.Context) {
-	if a.pathBarButton(c, symFilePlus, locales.FileMenuNewFile(), false).Clicked() {
+func (a *App) fileTreeToolbarView() {
+	neverActive := func() bool { return false }
+	a.pathBarButton(symFilePlus, locales.FileMenuNewFile(), neverActive, func() {
 		a.startCreate(fileActionNewFile, cmp.Or(a.selectedTreePath(), "."))
-	}
-	if a.pathBarButton(c, symFolderPlus, locales.FileMenuNewFolder(), false).Clicked() {
+	})
+	a.pathBarButton(symFolderPlus, locales.FileMenuNewFolder(), neverActive, func() {
 		a.startCreate(fileActionNewFolder, cmp.Or(a.selectedTreePath(), "."))
-	}
-	if d := a.activeDocument(); d != nil && !d.external {
-		if a.pathBarButton(c, symLocate, locales.MenuRevealInTree(), false).Clicked() {
-			a.revealInTree(d.path)
-		}
-	}
-	if a.pathBarButton(c, symRefresh, locales.RefreshFileTree(), false).Clicked() {
+	})
+	ui.Show(func() bool {
+		a.docsRevSig.Get()
+		d := a.activeDocument()
+		return d != nil && !d.external
+	}, func() {
+		a.pathBarButton(symLocate, locales.MenuRevealInTree(), neverActive, func() {
+			if d := a.activeDocument(); d != nil && !d.external {
+				a.revealInTree(d.path)
+			}
+		})
+	})
+	a.pathBarButton(symRefresh, locales.RefreshFileTree(), neverActive, func() {
 		a.refreshFileTree()
-	}
-	if a.pathBarButton(c, symCollapse, locales.CollapseAll(), false).Clicked() {
+	})
+	a.pathBarButton(symCollapse, locales.CollapseAll(), neverActive, func() {
 		a.collapseFileTree()
-	}
+	})
 }
 
 // revealActiveFile shows and selects the active workspace file in the file tree.
@@ -244,7 +310,7 @@ func (a *App) revealInTree(relPath string) {
 	}
 	a.switchSidebarTab(sidebarFiles)
 	a.expandTreeTo(path.Dir(relPath))
-	a.pendingReveal = relPath
+	a.setPendingReveal(relPath)
 }
 
 // startRename opens the name dialog with the current name, selected.
@@ -262,11 +328,16 @@ func (a *App) startRename(target string) {
 
 // openNameDialog opens the name dialog for action.
 func (a *App) openNameDialog(action fileAction, target string, isDir bool, name string) {
-	input := a.files.input
-	a.files = fileTreeState{
-		action: action, target: target, isDir: isDir, open: true, name: name, input: input, selectName: name != "",
-	}
-	a.files.input.Focus()
+	f := &a.files
+	f.initSignals()
+	f.action = action
+	f.target = target
+	f.isDir = isDir
+	f.selectName = name != ""
+	f.unsaved = 0
+	f.setName(name)
+	f.setFailure("")
+	f.setOpen(true)
 }
 
 // askTrash confirms moving a file or folder to the Trash, naming the tabs whose
@@ -279,8 +350,16 @@ func (a *App) askTrash(target string) {
 		a.tell(openFailure(target, err))
 		return
 	}
-	input := a.files.input
-	a.files = fileTreeState{action: fileActionTrash, target: target, open: true, unsaved: a.unsavedTabs(target), input: input}
+	f := &a.files
+	f.initSignals()
+	f.action = fileActionTrash
+	f.target = target
+	f.isDir = false
+	f.selectName = false
+	f.unsaved = a.unsavedTabs(target)
+	f.setName("")
+	f.setFailure("")
+	f.setOpen(true)
 }
 
 // removesDocument reports whether trashing target would remove an open file.
@@ -301,61 +380,95 @@ func (a *App) unsavedTabs(target string) int {
 }
 
 // fileDialogView shows the file tree's confirmation or name dialog.
-func (a *App) fileDialogView(c *ui.Context) {
-	if a.files.action == fileActionNone || !a.files.open {
-		return
-	}
-	if a.files.action == fileActionTrash {
-		a.trashDialogView(c)
-		return
-	}
-	a.nameDialogView(c)
+func (a *App) fileDialogView() {
+	ui.Watch(a.files.openSig.Get, func(open bool, _ bool) {
+		a.files.open = open
+	})
+	ui.Watch(a.files.nameSig.Get, func(name string, _ string) {
+		a.files.name = name
+	})
+	ui.DynamicOn(func() fileAction {
+		a.files.revSig.Get()
+		if a.files.action == fileActionNone {
+			return fileActionNone
+		}
+		if a.files.action == fileActionTrash {
+			return fileActionTrash
+		}
+		return fileActionNewFile
+	}, func(kind fileAction) {
+		switch kind {
+		case fileActionTrash:
+			a.trashDialogView()
+		case fileActionNewFile:
+			a.nameDialogView()
+		}
+	})
 }
 
 // trashDialogView asks before moving an item to the Trash.
-func (a *App) trashDialogView(c *ui.Context) {
-	name := path.Base(a.files.target)
-	detail := locales.TrashConfirmDetail()
-	if a.files.unsaved > 0 {
-		detail += " " + locales.TrashUnsaved(a.files.unsaved)
+func (a *App) trashDialogView() {
+	titleFn := func() string {
+		a.files.revSig.Get()
+		return locales.TrashConfirmTitle(path.Base(a.files.target))
 	}
-	switch ui.AlertDialog(c, &a.files.open, locales.TrashConfirmTitle(name), detail, locales.Cancel(), locales.TrashAction()) {
-	case 1:
-		a.trashTarget()
+	detailFn := func() string {
+		a.files.revSig.Get()
+		detail := locales.TrashConfirmDetail()
+		if a.files.unsaved > 0 {
+			detail += " " + locales.TrashUnsaved(a.files.unsaved)
+		}
+		return detail
 	}
+	ui.AlertDialog(a.files.openSig, titleFn, detailFn,
+		ui.AlertButton{Label: locales.Cancel()},
+		ui.AlertButton{Label: locales.TrashAction(), Destructive: true, OnClick: func() {
+			a.trashTarget()
+		}},
+	)
 }
 
 // nameDialogView shows the field that names a new file, a new folder or a
 // rename.
-func (a *App) nameDialogView(c *ui.Context) {
-	colors := a.look.palette
-	submitted := false
-	ui.Modal(c, &a.files.open, func() {
-		ui.Column(c).Width(fileDialogWidth).Gap(10).Children(func() {
-			ui.Text(c, a.fileDialogTitle()).FontSize(15).FontWeight(600)
-			input := ui.TextInput(c, &a.files.name).Bind(&a.files.input).
-				Placeholder(locales.FileNameLabel()).Label(locales.FileNameLabel())
-			submitted = input.Submitted()
-			if a.files.selectName && a.files.input.Focused(c) {
-				a.files.selectName = false
-				a.files.input.SelectAll()
-			}
-			if a.files.failure != "" {
-				ui.Text(c, a.files.failure).FontSize(smallFontSize).TextColor(colors.danger)
-			}
-			ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
-				if ui.Button(c, locales.Cancel()).Clicked() {
-					a.files.open = false
+func (a *App) nameDialogView() {
+	ui.Dialog(a.files.openSig, func(panel ui.Element) {
+		panel.Style(s.Width(fileDialogWidth))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Text(func() string {
+				a.files.revSig.Get()
+				return a.fileDialogTitle()
+			}).Style(s.FontSize(15), s.FontWeight(600))
+			input := ui.TextInput(a.files.nameSig).
+				Placeholder(locales.FileNameLabel()).
+				OnSubmit(func() { a.submitFileName() })
+			input.Ref(&a.files.inputEl)
+			input.Label(locales.FileNameLabel()).AutoFocus()
+			ui.Effect(func() {
+				a.files.revSig.Get()
+				if a.files.openSig.Get() && a.files.selectName {
+					a.files.selectName = false
+					input.SetTextSelection(0, math.MaxInt)
 				}
-				if ui.PrimaryButton(c, a.fileDialogAction()).Clicked() {
-					submitted = true
-				}
+			})
+			ui.Show(func() bool { return a.files.failureSig.Get() != "" }, func() {
+				ui.Text(a.files.failureSig).Style(
+					s.FontSize(smallFontSize),
+					s.TextColor(func() s.Color { return a.currentPalette().danger }),
+				)
+			})
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Button(locales.Cancel()).OnClick(func() {
+					a.files.setOpen(false)
+				})
+				ui.PrimaryButton(func() string {
+					a.files.revSig.Get()
+					return a.fileDialogAction()
+				}).OnClick(func() {
+					a.submitFileName()
+				})
 			})
 		})
 	})
-	if submitted {
-		a.submitFileName()
-	}
 }
 
 // fileDialogTitle names the open name dialog.
@@ -382,20 +495,21 @@ func (a *App) fileDialogAction() string {
 
 // submitFileName checks a typed name and runs the dialog's operation.
 func (a *App) submitFileName() {
-	a.files.name = strings.TrimSpace(a.files.name)
-	if err := validFileName(a.files.name); err != nil {
-		a.files.failure = nameFailure(err)
-		a.files.input.Focus()
+	name := strings.TrimSpace(a.files.nameSig.Peek())
+	a.files.setName(name)
+	if err := validFileName(name); err != nil {
+		a.files.setFailure(nameFailure(err))
+		a.files.inputEl.Focus()
 		return
 	}
-	a.files.failure = ""
+	a.files.setFailure("")
 	switch a.files.action {
 	case fileActionNewFile:
-		a.createFile(a.files.name)
+		a.createFile(name)
 	case fileActionNewFolder:
-		a.createFolder(a.files.name)
+		a.createFolder(name)
 	case fileActionRename:
-		a.renameTarget(a.files.name)
+		a.renameTarget(name)
 	}
 }
 
@@ -431,8 +545,8 @@ func (a *App) createFile(name string) {
 	}
 	relPath := path.Join(dir, name)
 	if a.openDocumentAt(relPath) != nil {
-		a.files.failure = locales.FileAlreadyOpen()
-		a.files.input.Focus()
+		a.files.setFailure(locales.FileAlreadyOpen())
+		a.files.inputEl.Focus()
 		return
 	}
 	if err := workspace.CreateFile(a.root, relPath); err != nil {
@@ -441,7 +555,7 @@ func (a *App) createFile(name string) {
 	}
 	a.finishFileChange(dir)
 	a.openFile(relPath)
-	a.files.open = false
+	a.files.setOpen(false)
 }
 
 // createFolder creates a folder in the target's folder.
@@ -452,8 +566,8 @@ func (a *App) createFolder(name string) {
 	}
 	relPath := path.Join(dir, name)
 	if a.openDocumentAt(relPath) != nil {
-		a.files.failure = locales.FileAlreadyOpen()
-		a.files.input.Focus()
+		a.files.setFailure(locales.FileAlreadyOpen())
+		a.files.inputEl.Focus()
 		return
 	}
 	if err := workspace.CreateDir(a.root, relPath); err != nil {
@@ -461,7 +575,7 @@ func (a *App) createFolder(name string) {
 		return
 	}
 	a.finishFileChange(dir)
-	a.files.open = false
+	a.files.setOpen(false)
 }
 
 // createDir returns the folder a new item goes in, checking that the target
@@ -470,13 +584,13 @@ func (a *App) createDir() (string, bool) {
 	entry, err := workspace.Stat(a.root, a.files.target)
 	if err != nil {
 		a.tell(openFailure(a.files.target, err))
-		a.files.open = false
+		a.files.setOpen(false)
 		return "", false
 	}
 	if entry.IsDir != a.files.isDir {
 		name := path.Base(a.files.target)
 		a.tell(toast{title: locales.TargetChanged(name), detail: locales.TargetChangedDetail()})
-		a.files.open = false
+		a.files.setOpen(false)
 		return "", false
 	}
 	if entry.IsDir {
@@ -489,13 +603,13 @@ func (a *App) createDir() (string, bool) {
 // exists and in a toast for anything else.
 func (a *App) createFailed(relPath string, err error) {
 	if errors.Is(err, fs.ErrExist) {
-		a.files.failure = locales.NameExists()
-		a.files.input.Focus()
+		a.files.setFailure(locales.NameExists())
+		a.files.inputEl.Focus()
 		return
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		a.tell(openFailure(a.files.target, err))
-		a.files.open = false
+		a.files.setOpen(false)
 		return
 	}
 	a.fileOperationFailed(locales.CreateFailed(path.Base(relPath)), err)
@@ -509,28 +623,28 @@ func (a *App) renameTarget(name string) {
 	}
 	newPath := path.Join(path.Dir(oldPath), name)
 	if newPath == oldPath {
-		a.files.open = false
+		a.files.setOpen(false)
 		return
 	}
 	if _, err := workspace.Stat(a.root, oldPath); err != nil {
 		a.tell(openFailure(oldPath, err))
-		a.files.open = false
+		a.files.setOpen(false)
 		return
 	}
 	if a.destinationOpen(oldPath, newPath) {
-		a.files.failure = locales.FileAlreadyOpen()
-		a.files.input.Focus()
+		a.files.setFailure(locales.FileAlreadyOpen())
+		a.files.inputEl.Focus()
 		return
 	}
 	if err := workspace.Rename(a.root, oldPath, newPath); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			a.files.failure = locales.NameExists()
-			a.files.input.Focus()
+			a.files.setFailure(locales.NameExists())
+			a.files.inputEl.Focus()
 			return
 		}
 		if errors.Is(err, fs.ErrNotExist) {
 			a.tell(openFailure(oldPath, err))
-			a.files.open = false
+			a.files.setOpen(false)
 			return
 		}
 		a.fileOperationFailed(locales.RenameFailed(path.Base(oldPath)), err)
@@ -539,7 +653,7 @@ func (a *App) renameTarget(name string) {
 	a.renameDocuments(oldPath, newPath)
 	a.renameTreePaths(oldPath, newPath)
 	a.finishFileChange(path.Dir(newPath))
-	a.files.open = false
+	a.files.setOpen(false)
 }
 
 // renameDocuments makes open tabs follow a renamed file or folder, keeping
@@ -550,7 +664,7 @@ func (a *App) renameDocuments(oldPath string, newPath string) {
 			continue
 		}
 		previous := d.path
-		d.path = newPath + strings.TrimPrefix(d.path, oldPath)
+		d.setPath(newPath + strings.TrimPrefix(d.path, oldPath))
 		if d.editor != nil {
 			d.editor.Label = d.path
 		}
@@ -563,6 +677,7 @@ func (a *App) renameDocuments(oldPath string, newPath string) {
 	a.definition.back = renamedPlaces(a.definition.back, oldPath, newPath)
 	a.definition.forward = renamedPlaces(a.definition.forward, oldPath, newPath)
 	a.renameTrackedPaths(oldPath, newPath)
+	a.bumpDocs()
 }
 
 // followFileKind shows a renamed document as what its new name says it is. A
@@ -581,6 +696,7 @@ func (a *App) followFileKind(d *document, previous string) {
 		a.openFile(d.path)
 	case kind == imageKindSVG:
 		d.image = &imageView{kind: imageKindSVG, size: int64(d.editor.Buffer.Len())}
+		d.watchSVGBuffer()
 	default:
 		d.image = nil
 	}
@@ -600,13 +716,14 @@ func renamedPlaces(places []place, oldPath string, newPath string) []place {
 // renameTreePaths makes the tree's open folders follow a rename.
 func (a *App) renameTreePaths(oldPath string, newPath string) {
 	open := a.openTreePaths()
-	a.tree.Open.Clear()
+	a.treeExpanded.Clear()
 	for _, dir := range open {
 		if removesDocument(oldPath, dir) {
 			dir = newPath + strings.TrimPrefix(dir, oldPath)
 		}
-		a.tree.Open.Add(dir)
+		a.treeExpanded.Add(dir)
 	}
+	a.bumpTree()
 }
 
 // finishFileChange refreshes the tree at once rather than waiting for the
@@ -614,7 +731,7 @@ func (a *App) renameTreePaths(oldPath string, newPath string) {
 func (a *App) finishFileChange(dir string) {
 	a.expandTreeTo(dir)
 	a.invalidateFileTree()
-	a.treeRow = noRow
+	a.treeSelected.Set("")
 }
 
 // refreshFileTree reads the tree again from disk, with its Git colors, for a
@@ -628,23 +745,25 @@ func (a *App) refreshFileTree() {
 func (a *App) invalidateFileTree() {
 	clear(a.children)
 	clear(a.entries)
+	a.bumpTree()
 }
 
 // collapseFileTree closes every folder, and lets go of a chosen row that the
 // folders it was in now hide.
 func (a *App) collapseFileTree() {
-	a.tree.Open.Clear()
+	a.treeExpanded.Clear()
 	if path.Dir(a.selectedTreePath()) != "." {
-		a.treeRow = noRow
+		a.treeSelected.Set("")
 	}
+	a.bumpTree()
 }
 
 // pruneOpenTreePaths forgets missing folders without reading closed branches.
 func (a *App) pruneOpenTreePaths() {
-	for dir := range a.tree.Open.All() {
+	for _, dir := range a.treeExpanded.Keys() {
 		for item := dir; item != "."; item = path.Dir(item) {
 			if a.children[path.Dir(item)] != nil && !a.entries[item].IsDir {
-				a.tree.Open.Remove(dir)
+				a.treeExpanded.Delete(dir)
 				break
 			}
 		}
@@ -654,24 +773,21 @@ func (a *App) pruneOpenTreePaths() {
 // expandTreeTo opens dir and its parent folders, so that a new item shows.
 func (a *App) expandTreeTo(dir string) {
 	for dir != "." && dir != "/" {
-		a.tree.Open.Add(dir)
+		a.treeExpanded.Add(dir)
 		dir = path.Dir(dir)
 	}
+	a.bumpTree()
 }
 
 // openTreePaths returns the tree's open folders.
 func (a *App) openTreePaths() []string {
-	paths := make([]string, 0, a.tree.Open.Len())
-	for dir := range a.tree.Open.All() {
-		paths = append(paths, dir)
-	}
-	return paths
+	return a.treeExpanded.Keys()
 }
 
 // fileOperationFailed shows the toast of a file tree operation that failed
 // after its name was accepted.
 func (a *App) fileOperationFailed(title string, err error) {
-	a.files.open = false
+	a.files.setOpen(false)
 	detail := err.Error()
 	if errors.Is(err, fs.ErrPermission) {
 		detail = locales.CheckPermissions()
@@ -683,7 +799,7 @@ func (a *App) fileOperationFailed(title string, err error) {
 // tabs.
 func (a *App) trashTarget() {
 	target := a.files.target
-	a.files.open = false
+	a.files.setOpen(false)
 	if target == "." {
 		return
 	}
@@ -698,7 +814,7 @@ func (a *App) trashTarget() {
 	a.closeTrashedDocuments(target)
 	a.removeTreePaths(target)
 	a.invalidateFileTree()
-	a.treeRow = noRow
+	a.treeSelected.Set("")
 }
 
 // closeTrashedDocuments closes the tabs of a trashed file or folder.
@@ -719,10 +835,11 @@ func (a *App) closeTrashedDocuments(target string) {
 // tree's open folders.
 func (a *App) removeTreePaths(target string) {
 	open := a.openTreePaths()
-	a.tree.Open.Clear()
+	a.treeExpanded.Clear()
 	for _, dir := range open {
 		if !removesDocument(target, dir) {
-			a.tree.Open.Add(dir)
+			a.treeExpanded.Add(dir)
 		}
 	}
+	a.bumpTree()
 }

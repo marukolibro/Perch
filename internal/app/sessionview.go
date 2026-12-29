@@ -175,16 +175,19 @@ func (a *App) restoreSessionLayout(s session.Session) {
 			}
 		}
 		a.sidebarWidth = min(s.SidebarWidth, maxWidth)
+		a.sidebarWidthSig.Set(a.sidebarWidth)
 	}
-	a.sidebarTab = sessionSidebarTab(s.SidebarTab)
-	a.sidebarHidden = s.SidebarHidden
+	a.setSidebarTab(sessionSidebarTab(s.SidebarTab))
+	a.setSidebarHidden(s.SidebarHidden)
 	a.find.recent = s.RecentSearches[:min(len(s.RecentSearches), maxRecentSearches)]
-	a.tree.Open.Clear()
+	a.find.bump()
+	a.treeExpanded.Clear()
 	for _, dir := range s.OpenFolders {
 		if dir != "." && validSessionPath(dir) {
-			a.tree.Open.Add(dir)
+			a.treeExpanded.Add(dir)
 		}
 	}
+	a.bumpTree()
 }
 
 // sessionSidebarTab maps a session's sidebar name to the switch.
@@ -314,10 +317,10 @@ func (a *App) applyRestoredView(d *document, tab session.Tab) {
 		return
 	}
 	if tab.Source {
-		d.markdownView = markdownSource
+		d.setMarkdownView(markdownSource)
 		return
 	}
-	d.markdownView = markdownPreview
+	d.setMarkdownView(markdownPreview)
 }
 
 // restoreTabState restores a text tab's caret and scroll, clamping both to the
@@ -398,19 +401,21 @@ func (a *App) sessionFingerprint() uint64 {
 	mix := func(value uint64) {
 		hash = (hash ^ value) * 1099511628211
 	}
-	mix(uint64(a.sidebarTab))
-	mix(uint64(math.Float32bits(a.sidebarWidth)))
-	if a.sidebarHidden {
+	mix(uint64(a.sidebarTabSig.Get()))
+	mix(uint64(math.Float32bits(a.sidebarWidthSig.Get())))
+	if a.sidebarHiddenSig.Get() {
 		mix(1)
 	} else {
 		mix(0)
 	}
+	a.docsRevSig.Get()
 	mix(uint64(a.active))
 	var folders uint64
-	for dir := range a.tree.Open.All() {
+	for _, dir := range a.treeExpanded.Keys() {
 		folders ^= maphash.String(sessionHashSeed, dir)
 	}
 	mix(folders)
+	a.find.revSig.Get()
 	for _, recent := range a.find.recent {
 		mix(maphash.Comparable(sessionHashSeed, recent))
 	}
@@ -425,7 +430,7 @@ func (a *App) sessionFingerprint() uint64 {
 			mix(uint64(pos.Col))
 			mix(math.Float64bits(d.editor.ScrollY()))
 		}
-		mix(uint64(d.markdownView))
+		mix(uint64(d.markdownViewSig.Get()))
 	}
 	return hash
 }

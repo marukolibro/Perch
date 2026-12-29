@@ -162,7 +162,7 @@ func TestGitPageListsLinkedWorktrees(t *testing.T) {
 	if len(a.review.worktrees) != 2 {
 		t.Fatalf("worktrees = %+v, want 2", a.review.worktrees)
 	}
-	a.review.worktreesOpen = true
+	a.review.setWorktreesOpen(true)
 	tester.Frame()
 	if !tester.HasText("feature/wt") {
 		t.Errorf("worktree popover missing feature/wt; texts %q", tester.Texts())

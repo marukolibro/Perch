@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -71,79 +72,133 @@ func (a *App) panePadding(e paneEdges) (top, right, bottom, left float32) {
 	return
 }
 
-// singleIsland frames one floating island with the stage margins and accepts
-// tab or file drops along its edges to split directly from single-pane mode.
-func (a *App) singleIsland(c *ui.Context, content func()) {
-	leaf := a.panes.ensure()
-	ui.Column(c).Grow(1).FillWidth().Padding(islandTopGap, panelMargin, panelMargin, a.islandLeftPad()).Children(func() {
-		island := a.islandShell(c, false)
-		zone := dropNone
-		if _, over := ui.DragOver[paneDropPayload](island); over {
-			if x, y, ok := island.PointerPosition(); ok {
-				zone = zoneAt(x, y, leaf.bounds.W, leaf.bounds.H)
-			}
-			leaf.dropZone = zone
-		} else {
-			leaf.dropZone = dropNone
+func (a *App) wirePaneDrop(island ui.Element, leaf *paneNode) {
+	island.OnDragOver(func(_ paneDropPayload, over bool) {
+		if !over {
+			leaf.setDropZone(dropNone)
 		}
-		island.Children(func() {
-			content()
-			if zone != dropNone {
-				a.dropOverlay(c, zone)
-			}
-		})
-		leaf.bounds = island.Bounds()
-		if payload, dropped := ui.Drop[paneDropPayload](island); dropped {
-			targetZone := leaf.dropZone
-			if targetZone == dropNone {
-				targetZone = dropCenter
-			}
-			switch {
-			case payload.doc != nil:
-				a.moveTabToDrop(payload.sourcePaneID, payload.doc, leaf.id, targetZone)
-			case payload.relPath != "":
-				a.dropFileOnPane(payload.relPath, leaf.id, targetZone)
-			}
-			c.After(0)
+	}).OnDragMove(func(_ paneDropPayload, at ui.Point) {
+		bounds := island.Bounds()
+		leaf.bounds = bounds
+		leaf.setDropZone(zoneAt(at.X, at.Y, bounds.W, bounds.H))
+	}).OnDrop(func(payload paneDropPayload, at ui.Point) {
+		bounds := island.Bounds()
+		leaf.bounds = bounds
+		targetZone := zoneAt(at.X, at.Y, bounds.W, bounds.H)
+		if targetZone == dropNone {
+			targetZone = leaf.dropZone
+		}
+		if targetZone == dropNone {
+			targetZone = dropCenter
+		}
+		leaf.setDropZone(dropNone)
+		switch {
+		case payload.doc != nil:
+			a.moveTabToDrop(payload.sourcePaneID, payload.doc, leaf.id, targetZone)
+		case payload.relPath != "":
+			a.dropFileOnPane(payload.relPath, leaf.id, targetZone)
 		}
 	})
 }
 
+// singleIsland frames one floating island with the stage margins and accepts
+// tab or file drops along its edges to split directly from single-pane mode.
+func (a *App) singleIsland(content func()) {
+	leaf := a.panes.ensure()
+	ui.Column().Style(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Padding(func() s.Edges {
+			return s.Pad(islandTopGap, panelMargin, panelMargin, a.islandLeftPad())
+		}),
+	).Children(func() {
+		island := a.islandShell(func() bool { return false })
+		a.wirePaneDrop(island, leaf)
+		island.Children(func() {
+			content()
+			a.dropOverlayFor(leaf)
+		})
+		ui.Effect(func() {
+			island.Size().Get()
+			leaf.bounds = island.Bounds()
+		})
+	})
+}
+
+type stageLayoutKey struct {
+	change     bool
+	commit     bool
+	split      bool
+	treeRev    uint64
+	mdSplit    bool
+	activePath string
+}
+
 // stageAreaView lays out the stage under the header: one floating island, or
 // the tree of independent islands with glass channels between them.
-func (a *App) stageAreaView(c *ui.Context) {
-	a.syncPaneViews()
-	d := a.activeDocument()
-	a.syncBreadcrumb(c, d)
-	if a.showsChange() || a.showsCommit() {
-		a.singleIsland(c, func() { a.singleIslandContentView(c, d) })
-		return
+func (a *App) stageAreaView() {
+	keyFn := func() stageLayoutKey {
+		a.docsRevSig.Get()
+		a.review.revSig.Get()
+		a.review.selectedSig.Get()
+		a.history.revSig.Get()
+		a.history.selectedSig.Get()
+		treeRev := a.panes.treeRev.Get()
+		d := a.activeDocument()
+		if d != nil && d.markdownViewSig != nil {
+			d.markdownViewSig.Get()
+		}
+		k := stageLayoutKey{
+			change:  a.showsChange(),
+			commit:  a.showsCommit(),
+			split:   a.panes.isSplit(),
+			treeRev: treeRev,
+		}
+		if d != nil {
+			k.activePath = d.path
+			k.mdSplit = d.showsMarkdownSplit()
+		}
+		return k
 	}
-	if !a.panes.isSplit() {
-		if d != nil && d.showsMarkdownSplit() {
-			a.markdownSplitIslandsView(c, d)
+	ui.DynamicOn(keyFn, func(k stageLayoutKey) {
+		d := a.activeDocument()
+		if k.change || k.commit {
+			a.singleIsland(func() { a.singleIslandContentView(d) })
 			return
 		}
-		a.singleIsland(c, func() { a.singleIslandContentView(c, d) })
-		return
-	}
-	if leaf := a.panes.findLeaf(a.panes.zoomed); leaf != nil {
-		a.paneTreeView(c, leaf, allPaneEdges)
-		return
-	}
-	a.paneTreeView(c, a.panes.root, allPaneEdges)
+		if !k.split {
+			if d != nil && k.mdSplit {
+				a.markdownSplitIslandsView(d)
+				return
+			}
+			a.singleIsland(func() { a.singleIslandContentView(d) })
+			return
+		}
+		if leaf := a.panes.findLeaf(a.panes.zoomed); leaf != nil {
+			a.paneTreeView(leaf, allPaneEdges)
+			return
+		}
+		a.paneTreeView(a.panes.root, allPaneEdges)
+	})
 }
 
 // paneTreeView builds a node of the pane tree: a split of two nodes, or an
 // island with its own tab strip.
-func (a *App) paneTreeView(c *ui.Context, n *paneNode, e paneEdges) {
+func (a *App) paneTreeView(n *paneNode, e paneEdges) {
 	if n == nil {
 		return
 	}
+	n.initSignals()
 	if n.isLeaf() {
-		top, right, bottom, left := a.panePadding(e)
-		a.themedBox(c.Key(n.id), a.look.theme).Fill().Padding(top, right, bottom, left).Children(func() {
-			a.paneIsland(c, n)
+		a.themedBox(func() *ui.Theme { return a.currentLook().theme }).Key(n.id).Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Padding(func() s.Edges {
+				top, right, bottom, left := a.panePadding(e)
+				return s.Pad(top, right, bottom, left)
+			}),
+		).Children(func() {
+			a.paneIsland(n)
 		})
 		return
 	}
@@ -153,14 +208,14 @@ func (a *App) paneTreeView(c *ui.Context, n *paneNode, e paneEdges) {
 	} else {
 		firstEdges.right, secondEdges.left = false, false
 	}
-	a.themedBox(c.Key(n.id), a.shellTheme(c)).Grow(1).FillWidth().Fill().Children(func() {
-		first := func() { a.paneTreeView(c, n.first, firstEdges) }
-		second := func() { a.paneTreeView(c, n.second, secondEdges) }
+	a.themedBox(a.shellTheme).Key(n.id).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		first := func() { a.paneTreeView(n.first, firstEdges) }
+		second := func() { a.paneTreeView(n.second, secondEdges) }
 		if n.axis == axisVertical {
-			ui.SplitVerticalPercent(c, &n.percent, first, second).Fill().SplitReset(initialSplitPercent)
+			ui.SplitVerticalPercent(n.percentSig, first, second).Reset(initialSplitPercent).Style(s.Width(s.Fill), s.Height(s.Fill))
 			return
 		}
-		ui.SplitPercent(c, &n.percent, first, second).Fill().SplitReset(initialSplitPercent)
+		ui.SplitPercent(n.percentSig, first, second).Reset(initialSplitPercent).Style(s.Width(s.Fill), s.Height(s.Fill))
 	})
 }
 
@@ -186,113 +241,123 @@ func zoneAt(x, y, w, h float32) dropZone {
 	}
 }
 
-// dropOverlay shades the half of an island a dropped tab would take.
-func (a *App) dropOverlay(c *ui.Context, zone dropZone) {
-	accent := a.look.palette.accent
-	box := ui.Box(c).Absolute().PassThrough().Radius(radiusCard-4).
-		Background(accent.Alpha(0.16)).Border(2, accent.Alpha(0.7))
-	switch zone {
-	case dropLeft:
-		box.Top(4).Left(4).Bottom(4).WidthPercent(48)
-	case dropRight:
-		box.Top(4).Right(4).Bottom(4).WidthPercent(48)
-	case dropTop:
-		box.Top(4).Left(4).Right(4).HeightPercent(48)
-	case dropBottom:
-		box.Bottom(4).Left(4).Right(4).HeightPercent(48)
-	default:
-		box.Top(4).Left(4).Right(4).Bottom(4)
-	}
+func (a *App) dropOverlayFor(leaf *paneNode) {
+	ui.Show(func() bool { return leaf.dropZoneSig.Get() != dropNone }, func() {
+		ui.Box().Style(
+			s.Position(s.Absolute),
+			s.Radius(radiusCard-4),
+			s.Background(func() s.Color { return a.currentPalette().accent.Alpha(0.16) }),
+			s.BorderWidth(2),
+			s.BorderColor(func() s.Color { return a.currentPalette().accent.Alpha(0.7) }),
+			s.Dynamic(func() s.Attr {
+				switch leaf.dropZoneSig.Get() {
+				case dropLeft:
+					return s.Of(s.Top(4), s.Left(4), s.Bottom(4), s.Width(s.Percent(48)))
+				case dropRight:
+					return s.Of(s.Top(4), s.Right(4), s.Bottom(4), s.Width(s.Percent(48)))
+				case dropTop:
+					return s.Of(s.Top(4), s.Left(4), s.Right(4), s.Height(s.Percent(48)))
+				case dropBottom:
+					return s.Of(s.Bottom(4), s.Left(4), s.Right(4), s.Height(s.Percent(48)))
+				default:
+					return s.Of(s.Top(4), s.Left(4), s.Right(4), s.Bottom(4))
+				}
+			}),
+		).PassThrough(true)
+	})
 }
 
 // paneIsland builds one autonomous island: its tab strip, and its document.
-func (a *App) paneIsland(c *ui.Context, leaf *paneNode) {
-	focused := leaf.id == a.panes.focused
-	island := a.islandShell(c, focused)
-	zone := dropNone
-	if _, over := ui.DragOver[paneDropPayload](island); over {
-		if x, y, ok := island.PointerPosition(); ok {
-			zone = zoneAt(x, y, leaf.bounds.W, leaf.bounds.H)
-		}
-		leaf.dropZone = zone
-	} else {
-		leaf.dropZone = dropNone
-	}
-	island.Children(func() {
-		a.paneHeaderView(c, leaf)
-		a.paneBodyView(c, leaf, focused)
-		if zone != dropNone {
-			a.dropOverlay(c, zone)
+func (a *App) paneIsland(leaf *paneNode) {
+	isFocused := func() bool { return a.panes.focusedSig.Get() == leaf.id }
+	island := a.islandShell(isFocused)
+	a.wirePaneDrop(island, leaf)
+	island.OnPressInside(func() {
+		if a.panes.focused != leaf.id {
+			a.focusPane(leaf.id)
 		}
 	})
-	leaf.bounds = island.Bounds()
-	if payload, dropped := ui.Drop[paneDropPayload](island); dropped {
-		zone := leaf.dropZone
-		if zone == dropNone {
-			zone = dropCenter
-		}
-		switch {
-		case payload.doc != nil:
-			a.moveTabToDrop(payload.sourcePaneID, payload.doc, leaf.id, zone)
-		case payload.relPath != "":
-			a.dropFileOnPane(payload.relPath, leaf.id, zone)
-		}
-		c.After(0)
-		return
-	}
-	if !focused && island.PressedInside() {
-		a.focusPane(leaf.id)
-		c.After(0)
-	}
+	island.Children(func() {
+		a.paneHeaderView(leaf)
+		a.paneBodyView(leaf)
+		a.dropOverlayFor(leaf)
+	})
+	ui.Effect(func() {
+		island.Size().Get()
+		leaf.bounds = island.Bounds()
+	})
 }
 
 // paneHeaderView is the island's own tab strip, with a button closing the pane.
-func (a *App) paneHeaderView(c *ui.Context, leaf *paneNode) {
-	colors := a.look.palette
-	closeIdx := -1
-	closePane := false
-	ui.Row(c).FillWidth().Height(paneStripHeight).Shrink(0).Padding(0, 6, 0, 8).Gap(4).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(colors.border).Children(func() {
-		closeIdx = a.paneTabStrip(c, leaf, true)
-		btn := ui.ButtonBase(c).Size(24, 24).Center().Radius(radiusSmall).Shrink(0).
-			Role(ui.RoleButton).Label(locales.MenuClosePane()).Tooltip(locales.MenuClosePane())
-		tint := colors.muted
-		if btn.Hovered() {
-			btn.Background(colors.glassHover)
-			tint = colors.text
-		}
-		closePane = btn.Clicked()
-		btn.Children(func() { chromeIconView(c, symClose, 11, tint) })
+func (a *App) paneHeaderView(leaf *paneNode) {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(paneStripHeight),
+		s.NoShrink(true),
+		s.Padding(0, 6, 0, 8),
+		s.Gap(4),
+		s.Align(s.Center),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		s.BorderWidth(0, 0, 1, 0),
+	).Children(func() {
+		a.paneTabStrip(leaf, true)
+		hovered := ui.NewSignal(false)
+		btn := ui.ButtonBase().Style(
+			s.Width(24), s.Height(24),
+			s.Align(s.Center), s.Justify(s.Center),
+			s.Radius(radiusSmall),
+			s.NoShrink(true),
+			hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+		).Role(ui.RoleButton).Label(locales.MenuClosePane()).Tooltip(locales.MenuClosePane()).
+			OnHover(hovered.Set).OnClick(func() {
+			a.closePane(leaf.id)
+		})
+		btn.Children(func() {
+			chromeIconBound(symClose, 11, func() s.Color {
+				if hovered.Get() {
+					return a.currentPalette().text
+				}
+				return a.currentPalette().muted
+			})
+		})
 	})
-	if closeIdx >= 0 {
-		a.requestClosePaneTab(leaf, closeIdx)
-	}
-	if closePane {
-		a.closePane(leaf.id)
-	}
 }
 
 // paneTabStrip builds the tabs of a pane, with an overflow menu for those that
-// do not fit, and returns the index of a tab whose close button was clicked.
-func (a *App) paneTabStrip(c *ui.Context, leaf *paneNode, inIsland bool) int {
-	closeIdx := -1
-	strip := ui.Row(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).FillHeight().Gap(3).AlignItems(ui.Center)
-	if w := strip.Bounds().W; w > 0 {
-		leaf.tabBarW = w
-	}
-	visible := visibleTabIndices(leaf.tabBarW, len(leaf.tabs), leaf.active)
+// do not fit.
+func (a *App) paneTabStrip(leaf *paneNode, inIsland bool) {
+	leaf.initSignals()
+	strip := ui.Row().Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Gap(3), s.Align(s.Center))
+	visibleMemo := ui.NewMemoFunc(func() []int {
+		leaf.tabsRev.Get()
+		active := leaf.activeSig.Get()
+		width := strip.Size().Get().Width
+		if width > 0 {
+			leaf.tabBarW = width
+		} else {
+			width = leaf.tabBarW
+		}
+		return visibleTabIndices(width, len(leaf.tabs), active)
+	}, nil)
 	strip.Children(func() {
-		for _, i := range visible {
-			c.Key(leaf.tabs[i].doc.path)
-			if a.tabViewIn(c, leaf, i, inIsland) {
-				closeIdx = i
+		ui.For(visibleMemo, func(i int) string {
+			if i >= 0 && i < len(leaf.tabs) {
+				return leaf.tabs[i].doc.path
 			}
-		}
-		if hidden := len(leaf.tabs) - len(visible); hidden > 0 {
-			a.tabsOverflowButton(c, leaf, hidden, inIsland, &closeIdx)
-		}
+			return fmt.Sprintf("missing-%d", i)
+		}, func(i int) {
+			a.tabViewIn(leaf, i, inIsland)
+		})
+		ui.Show(func() bool {
+			leaf.tabsRev.Get()
+			return len(leaf.tabs) > len(visibleMemo.Get())
+		}, func() {
+			a.tabsOverflowButton(leaf, func() int {
+				leaf.tabsRev.Get()
+				return max(0, len(leaf.tabs)-len(visibleMemo.Get()))
+			}, inIsland)
+		})
 	})
-	return closeIdx
 }
 
 // visibleTabIndices picks the tabs that fit in width, keeping the shown one.
@@ -322,280 +387,407 @@ func visibleTabIndices(width float32, n int, active int) []int {
 	return out
 }
 
-func (a *App) tabsOverflowButton(c *ui.Context, leaf *paneNode, hidden int, inIsland bool, closeIdx *int) {
-	colors := a.look.palette
-	label := fmt.Sprintf("+%d", hidden)
+func (a *App) tabsOverflowButton(leaf *paneNode, hiddenFn func() int, inIsland bool) {
+	labelFn := func() string { return fmt.Sprintf("+%d", hiddenFn()) }
 	height := chromeControlHeight
 	if inIsland {
 		height = paneTabHeight
 	}
-	btn := ui.ButtonBase(c).Height(height).Padding(0, 9).Gap(3).Radius(height / 2).Shrink(0).
-		Center().Role(ui.RoleButton).Label(label)
-	hovered := btn.Hovered() || leaf.tabsMenu
-	switch {
-	case inIsland && hovered:
-		btn.Background(colors.glassSelected)
-	case inIsland:
-		btn.Background(colors.glassHover)
-	default:
-		btn.Background(a.sidebarPillFill(hovered))
-	}
-	if btn.Clicked() {
-		leaf.tabsMenu = !leaf.tabsMenu
-	}
-	tint := a.vibrancyInk(hovered)
-	if inIsland {
-		tint = colors.muted
-		if hovered {
-			tint = colors.text
+	hovered := ui.NewSignal(false)
+	activeHover := func() bool { return hovered.Get() || leaf.tabsMenuSig.Get() }
+	btn := ui.ButtonBase().Style(
+		s.Height(height),
+		s.Padding(0, 9),
+		s.Gap(3),
+		s.Radius(height/2),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Background(func() s.Color {
+			colors := a.currentPalette()
+			h := activeHover()
+			switch {
+			case inIsland && h:
+				return colors.glassSelected
+			case inIsland:
+				return colors.glassHover
+			default:
+				return a.sidebarPillFill(h)
+			}
+		}),
+	).Role(ui.RoleButton).Label(labelFn).OnHover(hovered.Set).OnClick(func() {
+		leaf.setTabsMenu(!leaf.tabsMenu)
+	})
+	tintFn := func() s.Color {
+		h := activeHover()
+		if inIsland {
+			if h {
+				return a.currentPalette().text
+			}
+			return a.currentPalette().muted
 		}
+		return a.vibrancyInk(h)
 	}
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(smallFontSize - 1).FontWeight(500).TextColor(tint)
-		chromeIconView(c, symChevronDown, 10, tint)
+		ui.Text(labelFn).Style(s.FontSize(smallFontSize-1), s.FontWeight(500), s.TextColor(tintFn))
+		chromeIconBound(symChevronDown, 10, tintFn)
 	})
-	ui.Popover(c, btn, &leaf.tabsMenu, func() {
-		ui.Column(c).Width(240).Gap(2).Children(func() {
-			ui.Scroll(c).FillWidth().MaxHeight(300).Children(func() {
-				ui.Column(c).FillWidth().Gap(1).Children(func() {
-					for i, tab := range leaf.tabs {
-						a.tabsOverflowRow(c.Key(tab.doc.path), leaf, i, closeIdx)
-					}
+	ui.Popover(btn, leaf.tabsMenuSig, func(_ ui.Element) {
+		itemsMemo := ui.NewMemoFunc(func() []int {
+			leaf.tabsRev.Get()
+			out := make([]int, len(leaf.tabs))
+			for i := range leaf.tabs {
+				out[i] = i
+			}
+			return out
+		}, nil)
+		ui.Column().Style(s.Width(240), s.Gap(2)).Children(func() {
+			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(300)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+					ui.For(itemsMemo, func(i int) int { return i }, func(i int) {
+						a.tabsOverflowRow(leaf, i)
+					})
 				})
 			})
 		})
 	})
 }
 
-func (a *App) tabsOverflowRow(c *ui.Context, leaf *paneNode, index int, closeIdx *int) {
-	colors := a.look.palette
+func (a *App) tabsOverflowRow(leaf *paneNode, index int) {
+	if index < 0 || index >= len(leaf.tabs) {
+		return
+	}
 	d := leaf.tabs[index].doc
-	active := index == leaf.active
-	row := ui.Row(c).FillWidth().Height(28).Padding(0, 8).Gap(7).Radius(radiusSmall).AlignItems(ui.Center)
-	switch {
-	case active:
-		row.Background(colors.accent.Alpha(0.12))
-	case row.Hovered():
-		row.Background(colors.glassHover)
-	}
-	if row.Clicked() {
+	hovered := ui.NewSignal(false)
+	activeFn := func() bool { return index == leaf.activeSig.Get() }
+	row := ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(28),
+		s.Padding(0, 8),
+		s.Gap(7),
+		s.Radius(radiusSmall),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr {
+			colors := a.currentPalette()
+			switch {
+			case activeFn():
+				return s.Background(colors.accent.Alpha(0.12))
+			case hovered.Get():
+				return s.Background(colors.glassHover)
+			default:
+				return s.Attr{}
+			}
+		}),
+	).OnHover(hovered.Set).OnClick(func() {
 		a.choosePaneTab(leaf, index)
-		leaf.tabsMenu = false
-	}
-	hovered := row.Hovered()
+		leaf.setTabsMenu(false)
+	})
 	row.Children(func() {
-		a.fileIconView(c, d.path, tabIconSize)
-		name := ui.Text(c, d.name()).FontSize(smallFontSize).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		if active {
-			name.FontWeight(500)
-		}
-		if a.tabCloseView(c, d, hovered || active) {
-			*closeIdx = index
-		}
+		a.fileIconView(d.path, tabIconSize)
+		ui.Text(d.name()).Style(
+			s.FontSize(smallFontSize),
+			s.SingleLine(true),
+			s.Grow(1),
+			s.Shrink(1),
+			s.MinWidth(0),
+			s.FontWeight(func() s.Weight {
+				if activeFn() {
+					return 500
+				}
+				return 400
+			}),
+		)
+		a.tabCloseView(d, func() bool { return hovered.Get() || activeFn() }, func() {
+			a.requestClosePaneTab(leaf, index)
+		})
 	})
 }
 
 // tabViewIn builds a tab of a pane, flex-shrinking with an ellipsis rather than
-// being cut mid-word, and reports a click on its close button. inIsland tabs
-// sit on the island's own opaque surface; the others on the glass header.
-func (a *App) tabViewIn(c *ui.Context, leaf *paneNode, index int, inIsland bool) bool {
-	colors := a.look.palette
+// being cut mid-word. inIsland tabs sit on the island's own opaque surface;
+// the others on the glass header.
+func (a *App) tabViewIn(leaf *paneNode, index int, inIsland bool) {
+	if index < 0 || index >= len(leaf.tabs) {
+		return
+	}
 	d := leaf.tabs[index].doc
-	closed := false
-	inGitView := a.showsChange() || a.showsCommit()
-	tabActive := index == leaf.active && !inGitView
-	paneFocused := leaf.id == a.panes.focused
+	hovered := ui.NewSignal(false)
+	tabActiveFn := func() bool {
+		a.review.revSig.Get()
+		a.review.selectedSig.Get()
+		a.history.revSig.Get()
+		a.history.selectedSig.Get()
+		inGitView := a.showsChange() || a.showsCommit()
+		return index == leaf.activeSig.Get() && !inGitView
+	}
+	paneFocusedFn := func() bool { return leaf.id == a.panes.focusedSig.Get() }
+	modifiedFn := func() bool {
+		if d.editor == nil {
+			return false
+		}
+		d.editor.Version()
+		return d.modified()
+	}
+	showAccessoryFn := func() bool {
+		return tabActiveFn() || hovered.Get() || modifiedFn()
+	}
 
 	height := tabHeight
 	if inIsland {
 		height = paneTabHeight
 	}
-	tab := ui.Row(c).Height(height).Gap(6).PaddingStart(10).
-		AlignItems(ui.Center).Radius(height / 2).Shrink(1).
-		Drag(paneDropPayload{sourcePaneID: leaf.id, doc: d}).
-		ContextMenu(func(m *ui.Menu) { a.tabMenu(m, leaf, d, index) })
-	if tabActive {
-		tab.MinWidth(116).MaxWidth(210)
-	} else {
-		tab.MinWidth(84).MaxWidth(164)
-	}
-	hovered := tab.Hovered()
-	showAccessory := tabActive || hovered || d.modified()
-	if showAccessory {
-		tab.PaddingEnd(6)
-	} else {
-		tab.PaddingEnd(10)
-	}
-	switch {
-	case tabActive && inIsland && paneFocused:
-		tab.Background(a.activeAccent(c).Alpha(0.13))
-	case tabActive && inIsland:
-		tab.Background(colors.glassSelected)
-	case tabActive:
-		a.styleActiveTab(tab)
-	case hovered && inIsland:
-		tab.Background(colors.glassHover)
-	case hovered:
-		tab.Background(a.sidebarPillFill(false))
-	}
-	if tab.Clicked() {
-		a.choosePaneTab(leaf, index)
-	}
+	tab := ui.Row().Style(
+		s.Height(height),
+		s.Gap(6),
+		s.PaddingStart(10),
+		s.Align(s.Center),
+		s.Radius(height/2),
+		s.Shrink(1),
+		s.Dynamic(func() s.Attr {
+			colors := a.currentPalette()
+			active := tabActiveFn()
+			h := hovered.Get()
+			var attrs s.Attr
+			if active {
+				attrs = s.Of(s.MinWidth(116), s.MaxWidth(210))
+			} else {
+				attrs = s.Of(s.MinWidth(84), s.MaxWidth(164))
+			}
+			if showAccessoryFn() {
+				attrs = s.Of(attrs, s.PaddingEnd(6))
+			} else {
+				attrs = s.Of(attrs, s.PaddingEnd(10))
+			}
+			switch {
+			case active && inIsland && paneFocusedFn():
+				return s.Of(attrs, s.Background(a.activeAccent().Alpha(0.13)))
+			case active && inIsland:
+				return s.Of(attrs, s.Background(colors.glassSelected))
+			case active:
+				return s.Of(attrs, a.activeTabAttr())
+			case h && inIsland:
+				return s.Of(attrs, s.Background(colors.glassHover))
+			case h:
+				return s.Of(attrs, s.Background(a.sidebarPillFill(false)))
+			default:
+				return attrs
+			}
+		}),
+	).Drag(paneDropPayload{sourcePaneID: leaf.id, doc: d}).
+		ContextMenu(func(m *ui.Menu) { a.tabMenu(m, leaf, d, index) }).
+		OnHover(hovered.Set).
+		OnClick(func() { a.choosePaneTab(leaf, index) })
 	tab.Children(func() {
-		icon := a.fileIconView(c, d.path, tabIconSize)
-		if !tabActive && !hovered {
-			icon.Opacity(inactiveTabIconAlpha)
-		}
-		name := ui.Text(c, d.name()).SingleLine().Shrink(1).MinWidth(0).Padding(0, 0, tabTextLift, 0)
-		switch {
-		case tabActive:
-			name.FontWeight(500).TextColor(colors.text)
-		case hovered:
-			name.TextColor(colors.text)
-		case inIsland:
-			name.TextColor(colors.muted)
-		default:
-			name.TextColor(a.vibrancyInk(false))
-		}
-		if showAccessory {
-			closed = a.tabCloseView(c, d, hovered || tabActive)
-		}
+		icon := a.fileIconView(d.path, tabIconSize)
+		icon.Style(s.Opacity(func() float32 {
+			if tabActiveFn() || hovered.Get() {
+				return 1
+			}
+			return inactiveTabIconAlpha
+		}))
+		ui.Text(d.name()).Style(
+			s.SingleLine(true),
+			s.Shrink(1),
+			s.MinWidth(0),
+			s.Padding(0, 0, tabTextLift, 0),
+			s.FontWeight(func() s.Weight {
+				if tabActiveFn() {
+					return 500
+				}
+				return 400
+			}),
+			s.TextColor(func() s.Color {
+				colors := a.currentPalette()
+				switch {
+				case tabActiveFn(), hovered.Get():
+					return colors.text
+				case inIsland:
+					return colors.muted
+				default:
+					return a.vibrancyInk(false)
+				}
+			}),
+		)
+		ui.Show(showAccessoryFn, func() {
+			a.tabCloseView(d, func() bool { return hovered.Get() || tabActiveFn() }, func() {
+				a.requestClosePaneTab(leaf, index)
+			})
+		})
 	})
-	return closed
 }
 
 // tabMenu builds the context menu of a tab.
 func (a *App) tabMenu(m *ui.Menu, leaf *paneNode, d *document, index int) {
 	icons := menuIcons()
-	if m.Item(locales.CloseTab()).Chosen() {
+	m.Item(locales.CloseTab()).OnClick(func() {
 		a.requestClosePaneTab(leaf, index)
+	})
+	if len(a.documents) > 1 {
+		m.Item(locales.TabCloseOthers()).OnClick(func() {
+			a.closeOtherTabs(d)
+		})
 	}
-	if len(a.documents) > 1 && m.Item(locales.TabCloseOthers()).Chosen() {
-		a.closeOtherTabs(d)
+	if index < len(leaf.tabs)-1 {
+		m.Item(locales.TabCloseRight()).OnClick(func() {
+			a.closeTabsToRight(index)
+		})
 	}
-	if index < len(leaf.tabs)-1 && m.Item(locales.TabCloseRight()).Chosen() {
-		a.closeTabsToRight(index)
-	}
-	if m.Item(locales.TabCloseAll()).Chosen() {
+	m.Item(locales.TabCloseAll()).OnClick(func() {
 		a.closeAllTabs()
-	}
+	})
 	m.Separator()
 	if len(leaf.tabs) > 1 {
-		if m.Item(locales.MoveToSplitRight()).Chosen() {
+		m.Item(locales.MoveToSplitRight()).OnClick(func() {
 			a.moveTabToDrop(leaf.id, d, leaf.id, dropRight)
-		}
-		if m.Item(locales.MoveToSplitDown()).Chosen() {
+		})
+		m.Item(locales.MoveToSplitDown()).OnClick(func() {
 			a.moveTabToDrop(leaf.id, d, leaf.id, dropBottom)
-		}
+		})
 		m.Separator()
 	}
 	if d.external {
-		if m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).Chosen() {
+		m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
 			a.copyText(d.path)
-		}
+		})
 		return
 	}
-	if m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).Chosen() {
+	m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
 		a.copyText(a.fullPath(d.path))
-	}
-	if m.Item(locales.FileMenuCopyRelativePath()).Icon(icons.copyLink).Chosen() {
+	})
+	m.Item(locales.FileMenuCopyRelativePath()).Icon(icons.copyLink).OnClick(func() {
 		a.copyText(d.path)
-	}
-	if m.Item(locales.MenuRevealInTree()).Icon(icons.locate).Chosen() {
+	})
+	m.Item(locales.MenuRevealInTree()).Icon(icons.locate).OnClick(func() {
 		a.revealInTree(d.path)
-	}
-}
-
-// withTabView shows d in the Markdown/SVG view mode this tab keeps, for the
-// document's views of a pane that does not have the keyboard.
-func (a *App) withTabView(tab *paneTab, fn func()) {
-	d := tab.doc
-	saved := d.markdownView
-	d.markdownView = tab.markdownView
-	fn()
-	tab.markdownView = d.markdownView
-	d.markdownView = saved
+	})
 }
 
 // paneBodyView shows what a pane's shown tab holds. The pane with the keyboard
 // has the full path bar and status bar; the others a quiet one, so that no
 // command reaches a document the keyboard is not in.
-func (a *App) paneBodyView(c *ui.Context, leaf *paneNode, focused bool) {
-	tab := leaf.activeTab()
-	if tab == nil {
-		a.emptyPaneView(c, leaf)
+func (a *App) paneBodyView(leaf *paneNode) {
+	bodyKey := func() (key struct {
+		focused bool
+		docPath string
+		tabIdx  int
+	}) {
+		leaf.tabsRev.Get()
+		key.focused = leaf.id == a.panes.focusedSig.Get()
+		key.tabIdx = leaf.activeSig.Get()
+		if tab := leaf.activeTab(); tab != nil && tab.doc != nil {
+			key.docPath = tab.doc.path
+		}
 		return
 	}
-	d := tab.doc
-	if focused {
-		a.pathBarView(c, d)
-		a.conflictView(c, d)
-		a.documentView(c, d)
-		a.statusView(c, d)
-		return
-	}
-	a.withTabView(tab, func() {
-		a.otherPathBarView(c, d)
-		a.conflictView(c, d)
-		a.otherDocumentView(c, tab)
-		a.otherStatusView(c, d, d.showsPreview() || d.showsSVGPreview())
+	ui.DynamicOn(bodyKey, func(k struct {
+		focused bool
+		docPath string
+		tabIdx  int
+	}) {
+		tab := leaf.activeTab()
+		if tab == nil {
+			a.emptyPaneView(leaf)
+			return
+		}
+		d := tab.doc
+		if k.focused {
+			a.pathBarView(d)
+			a.conflictView(d)
+			a.documentView(d)
+			a.statusView(d)
+			return
+		}
+		a.otherPathBarView(tab)
+		a.conflictView(d)
+		a.otherDocumentView(tab)
+		a.otherStatusView(d, func() bool {
+			mode := tab.markdownViewSig.Get()
+			return (d.isMarkdown() && mode == markdownPreview) || (d.isSVG() && mode == markdownPreview)
+		})
 	})
 }
 
 // emptyPaneView invites choosing a file for a pane that holds none.
-func (a *App) emptyPaneView(c *ui.Context, leaf *paneNode) {
-	colors := a.look.palette
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(8).Padding(0, 24).Children(func() {
-		ui.Icon(c, iconPerch).FontSize(30).TextColor(colors.border)
-		ui.Text(c, locales.EmptyPaneTitle()).TextColor(colors.muted).FontWeight(500)
-		ui.Text(c, locales.EmptyPaneHint()).FontSize(smallFontSize).TextColor(colors.muted).TextAlign(ui.Center)
-		ui.Box(c).Height(4)
-		if a.glassActionButton(c, locales.QuickOpenHint()).Clicked() {
+func (a *App) emptyPaneView(leaf *paneNode) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(0, 24)).Children(func() {
+		ui.Icon(iconPerch).Style(s.FontSize(30), s.TextColor(func() s.Color { return a.currentPalette().border }))
+		ui.Text(locales.EmptyPaneTitle()).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }), s.FontWeight(500))
+		ui.Text(locales.EmptyPaneHint()).Style(s.FontSize(smallFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }), s.TextAlign(s.Center))
+		ui.Box().Style(s.Height(4))
+		a.glassActionButton(locales.QuickOpenHint(), func() {
 			a.focusPane(leaf.id)
 			a.showQuickOpen()
-		}
+		})
 	})
 }
 
 // otherPathBarView is the quiet path of a pane without the keyboard, with the
 // Preview/Source switch of its own Markdown or SVG tab.
-func (a *App) otherPathBarView(c *ui.Context, d *document) {
-	colors := a.look.palette
-	ui.Row(c).FillWidth().Height(pathBarHeight).Shrink(0).Gap(6).Padding(0, 10, 0, 14).
-		AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(colors.border).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Opacity(otherPaneTextAlpha).Children(func() {
-			a.pathCrumbsView(c, d.displayPath())
+func (a *App) otherPathBarView(tab *paneTab) {
+	d := tab.doc
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(pathBarHeight),
+		s.NoShrink(true),
+		s.Gap(6),
+		s.Padding(0, 10, 0, 14),
+		s.Align(s.Center),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		s.BorderWidth(0, 0, 1, 0),
+	).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Opacity(otherPaneTextAlpha)).Children(func() {
+			a.pathCrumbsView(d.displayPath())
 		})
 		if d.isMarkdown() || d.isSVG() {
-			a.otherPaneModeSwitch(c, d)
+			a.otherPaneModeSwitch(tab)
 		}
 	})
 }
 
-func (a *App) otherPaneModeSwitch(c *ui.Context, d *document) {
-	colors := a.look.palette
-	accent := a.activeAccent(c)
+func (a *App) otherPaneModeSwitch(tab *paneTab) {
 	options := []modeOption{
 		{value: markdownPreview, label: locales.MarkdownPreview()},
 		{value: markdownSource, label: locales.MarkdownSource()},
 	}
-	ui.Row(c).Shrink(0).Padding(2).Gap(1).Radius(radiusPill).Background(colors.glassHover).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(
+		s.NoShrink(true),
+		s.Padding(2),
+		s.Gap(1),
+		s.Radius(radiusPill),
+		s.Background(func() s.Color { return a.currentPalette().glassHover }),
+		s.Align(s.Center),
+	).Children(func() {
 		for _, opt := range options {
-			active := d.markdownView == opt.value
-			btn := ui.ButtonBase(c.Key("other-"+opt.label)).Height(20).Padding(0, 7).Radius(radiusPill - 3).
-				Center().Role(ui.RoleButton).Label(opt.label)
-			tint := colors.muted
-			if active {
-				btn.Background(colors.background)
-				tint = accent
-			} else if btn.Hovered() {
-				tint = colors.text
-			}
-			if btn.Clicked() {
-				d.markdownView = opt.value
-			}
+			hovered := ui.NewSignal(false)
+			activeFn := func() bool { return tab.markdownViewSig.Get() == opt.value }
+			btn := ui.ButtonBase().Key("other-"+opt.label).Style(
+				s.Height(20),
+				s.Padding(0, 7),
+				s.Radius(radiusPill-3),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Dynamic(func() s.Attr {
+					if activeFn() {
+						return s.Background(a.currentPalette().background)
+					}
+					return s.Attr{}
+				}),
+			).Role(ui.RoleButton).Label(opt.label).OnHover(hovered.Set).OnClick(func() {
+				tab.setMarkdownView(opt.value)
+			})
 			btn.Children(func() {
-				ui.Text(c, opt.label).FontSize(smallFontSize - 1).TextColor(tint)
+				ui.Text(opt.label).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color {
+						if activeFn() {
+							return a.activeAccent()
+						}
+						if hovered.Get() {
+							return a.currentPalette().text
+						}
+						return a.currentPalette().muted
+					}),
+				)
 			})
 		}
 	})
@@ -603,134 +795,179 @@ func (a *App) otherPaneModeSwitch(c *ui.Context, d *document) {
 
 // otherDocumentView shows a tab's document in the editor and the Markdown
 // preview scroll that tab keeps, never the focused pane's.
-func (a *App) otherDocumentView(c *ui.Context, tab *paneTab) {
+func (a *App) otherDocumentView(tab *paneTab) {
 	d := tab.doc
-	c.Key(d.path)
-	if a.documentPreviewView(c, d, &tab.previewScroll) {
-		return
-	}
-	if tab.view == nil {
-		return
-	}
-	if d.showsMarkdownSplit() {
-		a.markdownSplitViewTab(c, d, tab)
-		return
-	}
-	if tab.scrollPending && tab.view.ViewportHeight() > 0 {
-		tab.view.SetScrollY(tab.scrollTo)
-		tab.scrollPending = false
-	}
-	a.codeView(c, tab.view, &tab.focus)
-	if tab.scrollPending {
-		c.After(0)
-	}
+	ui.DynamicOn(func() int { return tab.markdownViewSig.Get() }, func(mode int) {
+		switch {
+		case d.isRasterImage():
+			a.rasterImageView(d)
+		case d.isSVG() && mode == markdownPreview:
+			a.svgImageView(d)
+		case d.isMarkdown() && mode == markdownPreview:
+			a.markdownRenderedPane(d, tab.previewScroll)
+		case tab.view == nil:
+		case d.isMarkdown() && mode == markdownSplit:
+			a.markdownSplitViewTab(d, tab)
+		default:
+			el := a.codeView(tab.view, &tab.focusEl)
+			a.watchPendingScroll(el, tab.view, &tab.scrollPending, &tab.scrollTo)
+		}
+	})
 }
 
 // markdownSplitViewTab shows Markdown source beside its live preview in a pane
 // without the keyboard, each with the state of that pane's tab.
-func (a *App) markdownSplitViewTab(c *ui.Context, d *document, tab *paneTab) {
-	if d.markdownSplitPercent <= 0 {
-		d.markdownSplitPercent = initialSplitPercent
-	}
-	ui.SplitPercent(c, &d.markdownSplitPercent, func() {
-		ui.Column(c).Fill().Children(func() {
-			a.codeView(c, tab.view, &tab.focus)
+func (a *App) markdownSplitViewTab(d *document, tab *paneTab) {
+	ui.SplitPercent(d.markdownSplitSig, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.codeView(tab.view, &tab.focusEl)
 		})
 	}, func() {
-		ui.Column(c).Fill().Children(func() {
-			a.markdownRenderedPane(c, d, &tab.previewScroll)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.markdownRenderedPane(d, tab.previewScroll)
 		})
-	}).Grow(1).FillWidth()
+	}).Style(s.Grow(1), s.Width(s.Fill))
 }
 
 // otherStatusView gives a pane without the keyboard a quiet 28px footer, as
 // tall as statusView, so that the lines of neighbors keep level.
-func (a *App) otherStatusView(c *ui.Context, d *document, previewing bool) {
-	colors := a.look.palette
-	item := func(text string) {
-		ui.Text(c, text).FontSize(smallFontSize - 1).TextColor(colors.muted)
+func (a *App) otherStatusView(d *document, previewingFn func() bool) {
+	item := func(textFn func() string) {
+		ui.Text(textFn).Style(s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
-	ui.Row(c).FillWidth().Height(statusBarHeight).Shrink(0).Gap(10).Padding(0, 12).
-		AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(colors.border).Children(func() {
-		if d.isRasterImage() || (d.isSVG() && previewing) {
-			ui.Spacer(c)
-			item(d.image.status())
-			return
-		}
-		if d.editor == nil {
-			return
-		}
-		language := locales.PlainText()
-		if l := d.editor.Buffer.Language(); l != nil {
-			language = l.Name
-		}
-		if previewing {
-			item(locales.MarkdownPreview())
-		} else if d.external {
-			item(locales.ReadOnly())
-		}
-		ui.Spacer(c)
-		item(locales.LineCount(d.editor.Buffer.LineCount()))
-		ui.Text(c, language).FontSize(smallFontSize - 1).FontWeight(500).TextColor(colors.muted)
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(statusBarHeight),
+		s.NoShrink(true),
+		s.Gap(10),
+		s.Padding(0, 12),
+		s.Align(s.Center),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		s.BorderWidth(1, 0, 0, 0),
+	).Children(func() {
+		ui.Show(func() bool { return d.isRasterImage() || (d.isSVG() && previewingFn()) }, func() {
+			ui.Spacer()
+			item(func() string {
+				d.imageRevSig.Get()
+				if d.isSVG() && d.editor != nil {
+					d.editor.Version()
+					_, _ = d.svgPicture()
+				}
+				if d.image == nil {
+					return ""
+				}
+				return d.image.status()
+			})
+		}, func() {
+			if d.editor == nil {
+				return
+			}
+			ui.Show(previewingFn, func() {
+				item(locales.MarkdownPreview)
+			}, func() {
+				if d.external {
+					item(locales.ReadOnly)
+				}
+			})
+			ui.Spacer()
+			item(func() string {
+				d.editor.Version()
+				return locales.LineCount(d.editor.Buffer.LineCount())
+			})
+			ui.Text(func() string {
+				d.pathSig.Get()
+				if l := d.editor.Buffer.Language(); l != nil {
+					return l.Name
+				}
+				return locales.PlainText()
+			}).Style(s.FontSize(smallFontSize-1), s.FontWeight(500), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+		})
 	})
 }
 
 // splitButtonsView renders the split controls on the glass header: split
 // right and down always, and with a split the equalize, zoom and swap ones.
-func (a *App) splitButtonsView(c *ui.Context) {
-	if a.activeDocument() == nil && !a.panes.isSplit() {
-		return
+func (a *App) splitButtonsView() {
+	showFn := func() bool {
+		a.docsRevSig.Get()
+		a.panes.treeRev.Get()
+		return a.activeDocument() != nil || a.panes.isSplit()
 	}
-	split := a.panes.isSplit()
-	ui.Row(c).Height(chromeControlHeight).Shrink(0).Gap(2).AlignItems(ui.Center).Children(func() {
-		if a.splitCapsuleButton(c, symSplitRight, locales.MenuSplitRight(), splitRightKeys, false) {
-			a.splitRight()
-		}
-		if a.splitCapsuleButton(c, symSplitDown, locales.MenuSplitDown(), splitDownKeys, false) {
-			a.splitDown()
-		}
-		if !split {
-			return
-		}
-		if a.splitCapsuleButton(c, symEqualize, locales.MenuEqualizePanes(), equalizePanesKeys, false) {
-			a.equalizePanes()
-		}
-		zoomed := a.panes.zoomed != 0
-		zoomIcon, zoomLabel := symZoomPane, locales.MenuZoomPane()
-		if zoomed {
-			zoomIcon, zoomLabel = symRestorePane, locales.MenuRestorePane()
-		}
-		if a.splitCapsuleButton(c, zoomIcon, zoomLabel, zoomPaneKeys, zoomed) {
-			a.toggleZoomPane()
-		}
-		if a.splitCapsuleButton(c, symSwap, locales.SwapPanes(), shortcutAction{}, false) {
-			a.swapPanes()
-		}
+	ui.Show(showFn, func() {
+		ui.Row().Style(s.Height(chromeControlHeight), s.NoShrink(true), s.Gap(2), s.Align(s.Center)).Children(func() {
+			a.splitCapsuleButton(symSplitRight, locales.MenuSplitRight(), splitRightKeys, func() bool { return false }, a.splitRight)
+			a.splitCapsuleButton(symSplitDown, locales.MenuSplitDown(), splitDownKeys, func() bool { return false }, a.splitDown)
+			ui.Show(func() bool {
+				a.panes.treeRev.Get()
+				return a.panes.isSplit()
+			}, func() {
+				a.splitCapsuleButton(symEqualize, locales.MenuEqualizePanes(), equalizePanesKeys, func() bool { return false }, a.equalizePanes)
+				zoomedFn := func() bool { return a.panes.zoomedSig.Get() != 0 }
+				a.splitCapsuleButtonDynamic(
+					func() chromeIcon {
+						if zoomedFn() {
+							return symRestorePane
+						}
+						return symZoomPane
+					},
+					func() string {
+						if zoomedFn() {
+							return locales.MenuRestorePane()
+						}
+						return locales.MenuZoomPane()
+					},
+					zoomPaneKeys,
+					zoomedFn,
+					a.toggleZoomPane,
+				)
+				a.splitCapsuleButton(symSwap, locales.SwapPanes(), shortcutAction{}, func() bool { return false }, a.swapPanes)
+			})
+		})
 	})
 }
 
-func (a *App) splitCapsuleButton(c *ui.Context, ico chromeIcon, label string, keys shortcutAction, active bool) bool {
-	accent := a.activeAccent(c)
-	tip := label
-	if keys.id != "" {
-		if key := keys.binding(a.settings).label(); key != "" {
-			tip = label + "  " + key
+func (a *App) splitCapsuleButton(ico chromeIcon, label string, keys shortcutAction, activeFn func() bool, onClick func()) {
+	a.splitCapsuleButtonDynamic(func() chromeIcon { return ico }, func() string { return label }, keys, activeFn, onClick)
+}
+
+func (a *App) splitCapsuleButtonDynamic(icoFn func() chromeIcon, labelFn func() string, keys shortcutAction, activeFn func() bool, onClick func()) {
+	hovered := ui.NewSignal(false)
+	tipFn := func() string {
+		label := labelFn()
+		if keys.id != "" {
+			if key := keys.binding(a.settingsSig.Get()).label(); key != "" {
+				return label + "  " + key
+			}
 		}
+		return label
 	}
-	btn := ui.ButtonBase(c).Size(30, chromeControlHeight).Center().Radius(radiusPill).
-		Role(ui.RoleButton).Label(label).Tooltip(tip)
-	tint := a.vibrancyInk(false)
-	switch {
-	case active:
-		btn.Background(accent.Alpha(0.16))
-		tint = accent
-	case btn.Hovered():
-		btn.Background(a.sidebarPillFill(true))
-		tint = a.look.palette.text
-	}
-	clicked := btn.Clicked()
+	btn := ui.ButtonBase().Style(
+		s.Width(30),
+		s.Height(chromeControlHeight),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Radius(radiusPill),
+		s.Dynamic(func() s.Attr {
+			switch {
+			case activeFn():
+				return s.Background(a.activeAccent().Alpha(0.16))
+			case hovered.Get():
+				return s.Background(a.sidebarPillFill(true))
+			default:
+				return s.Attr{}
+			}
+		}),
+	).Role(ui.RoleButton).Label(labelFn).Tooltip(tipFn).OnHover(hovered.Set).OnClick(onClick)
 	btn.Children(func() {
-		chromeIconView(c, ico, 13, tint)
+		chromeIconDynamic(icoFn, 13, func() s.Color {
+			switch {
+			case activeFn():
+				return a.activeAccent()
+			case hovered.Get():
+				return a.currentPalette().text
+			default:
+				return a.vibrancyInk(false)
+			}
+		})
 	})
-	return clicked
 }

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/review"
@@ -147,9 +148,10 @@ func (a *App) toggleChangeDir(dir string) {
 	}
 	if a.review.collapsedDirs[dir] {
 		delete(a.review.collapsedDirs, dir)
-		return
+	} else {
+		a.review.collapsedDirs[dir] = true
 	}
-	a.review.collapsedDirs[dir] = true
+	a.review.bump()
 }
 
 // setDirReviewed marks every changed file under dir reviewed or unread.
@@ -173,6 +175,7 @@ func (a *App) setDirReviewed(dir string, reviewed bool) {
 		return
 	}
 	r.listing.Changes = changes
+	r.bump()
 	a.runReviewAction(func(ctx context.Context, store *review.Store) error {
 		if reviewed {
 			return store.MarkReviewed(ctx, version, marked)
@@ -182,143 +185,209 @@ func (a *App) setDirReviewed(dir string, reviewed bool) {
 }
 
 // changesToolbarView shows the review progress, thin progress bar, and the tree / unread toggles.
-func (a *App) changesToolbarView(c *ui.Context) {
+func (a *App) changesToolbarView() {
 	r := &a.review
-	colors := a.look.palette
-	changes := r.listing.Changes
-	read := len(changes) - unreadCount(changes)
-	ui.Column(c).FillWidth().Shrink(0).Gap(5).Padding(0, 10, 6, 12).Children(func() {
-		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-			if r.compare == compareReview {
-				ui.Text(c, locales.ReviewProgress(read, len(changes))).
-					FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(1)
-			}
-			ui.Spacer(c)
-			if r.compare == compareReview {
-				if a.pathBarButton(c, symEyeOff, locales.HideReviewed(), r.unreadOnly).Clicked() {
-					r.unreadOnly = !r.unreadOnly
-				}
-			}
-			treeTip := locales.ChangeViewTree()
-			if r.treeView {
-				treeTip = locales.ChangeViewFlat()
-			}
-			if a.pathBarButton(c, symTree, treeTip, r.treeView).Clicked() {
-				r.treeView = !r.treeView
-			}
-		})
-		if r.compare == compareReview && len(changes) > 0 {
-			pct := float32(read) / float32(len(changes)) * 100
-			ui.Box(c).FillWidth().Height(3).Radius(2).Background(colors.glassHover).Clip().Children(func() {
-				if pct > 0 {
-					ui.Box(c).WidthPercent(pct).FillHeight().Radius(2).Background(a.activeAccent(c))
-				}
+	reviewingFn := func() bool { return r.compareSig.Get() == compareReview }
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(5), s.Padding(0, 10, 6, 12)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Show(reviewingFn, func() {
+				ui.Text(func() string {
+					r.revSig.Get()
+					changes := r.listing.Changes
+					read := len(changes) - unreadCount(changes)
+					return locales.ReviewProgress(read, len(changes))
+				}).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+					s.Shrink(1),
+				)
 			})
-		}
+			ui.Spacer()
+			ui.Show(reviewingFn, func() {
+				a.pathBarButton(symEyeOff, locales.HideReviewed(), r.unreadOnlySig.Get, func() {
+					r.setUnreadOnly(!r.unreadOnlySig.Peek())
+				})
+			})
+			a.pathBarButton(symTree, locales.ChangeViewTree(), r.treeViewSig.Get, func() {
+				r.setTreeView(!r.treeViewSig.Peek())
+			})
+		})
+		ui.Show(func() bool {
+			r.revSig.Get()
+			return r.compareSig.Get() == compareReview && len(r.listing.Changes) > 0
+		}, func() {
+			ui.Box().Style(
+				s.Width(s.Fill),
+				s.Height(3),
+				s.Radius(2),
+				s.Background(func() s.Color { return a.currentPalette().glassHover }),
+				s.Overflow(s.Clip),
+			).Children(func() {
+				ui.Box().Style(
+					s.Width(func() s.Length {
+						r.revSig.Get()
+						changes := r.listing.Changes
+						if len(changes) == 0 {
+							return s.Percent(0)
+						}
+						read := len(changes) - unreadCount(changes)
+						return s.Percent(float32(read) / float32(len(changes)) * 100)
+					}),
+					s.Height(s.Fill),
+					s.Radius(2),
+					s.Background(func() s.Color { return a.activeAccent() }),
+				)
+			})
+		})
 	})
 }
 
-func (a *App) changeTreeRowView(c *ui.Context, item changeTreeRow) {
+func (a *App) changeTreeRowView(item changeTreeRow) {
 	if item.isDir {
-		a.changeTreeDirRowView(c, item)
+		a.changeTreeDirRowView(item)
 		return
 	}
-	a.changeTreeFileRowView(c, item)
+	a.changeTreeFileRowView(item)
 }
 
-func (a *App) changeTreeDirRowView(c *ui.Context, item changeTreeRow) {
-	colors := a.look.palette
+func (a *App) changeTreeDirRowView(item changeTreeRow) {
 	r := &a.review
 	reviewing := r.compare == compareReview
 	collapsed := r.collapsedDirs[item.dir]
 	allReviewed := item.unreadCount == 0
-	row := ui.Row(c).FillWidth().Height(changeRowHeight).Gap(6).
-		Padding(0, 8, 0, 8+float32(item.depth)*changeTreeIndent).Radius(radiusControl).AlignItems(ui.Center)
-	if row.Hovered() {
-		row.Background(colors.glassHover)
-	}
-	rowClicked := row.Clicked()
-	markClicked := false
-	row.Children(func() {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(changeRowHeight),
+		s.Gap(6),
+		s.Padding(0, 8, 0, 8+float32(item.depth)*changeTreeIndent),
+		s.Radius(radiusControl),
+		s.Align(s.Center),
+		hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+	).OnClick(func() {
+		a.toggleChangeDir(item.dir)
+	}).Children(func() {
 		if reviewing {
-			markClicked = a.dirMarkView(c, item.dir, allReviewed)
+			a.dirMarkView(item.dir, allReviewed)
 		}
 		chevron := symChevronDown
 		if collapsed {
 			chevron = symChevronRight
 		}
-		chromeIconView(c, chevron, 11, colors.muted)
-		a.folderIconView(c, path.Base(item.dir), !collapsed)
-		label := ui.Text(c, item.label).FontSize(smallFontSize).MaxLines(1).Shrink(1).MinWidth(0)
-		if reviewing && allReviewed {
-			label.TextColor(colors.muted)
-		}
-		ui.Spacer(c)
+		chromeIconBound(chevron, 11, func() s.Color { return a.currentPalette().muted })
+		a.folderIconView(path.Base(item.dir), !collapsed)
+		ui.Text(item.label).Style(
+			s.FontSize(smallFontSize),
+			s.MaxLines(1),
+			s.Shrink(1),
+			s.MinWidth(0),
+			s.TextColor(func() s.Color {
+				colors := a.currentPalette()
+				if reviewing && allReviewed {
+					return colors.muted
+				}
+				return colors.text
+			}),
+		)
+		ui.Spacer()
 		count := fmt.Sprint(item.totalCount)
 		if reviewing && item.unreadCount > 0 && item.unreadCount < item.totalCount {
 			count = fmt.Sprintf("%d/%d", item.unreadCount, item.totalCount)
 		}
-		ui.Text(c, count).FontSize(smallFontSize - 1).TextColor(colors.muted).Shrink(0)
+		ui.Text(count).Style(
+			s.FontSize(smallFontSize-1),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.NoShrink(true),
+		)
 	})
-	switch {
-	case markClicked:
-		a.setDirReviewed(item.dir, !allReviewed)
-	case rowClicked:
-		a.toggleChangeDir(item.dir)
-	}
 }
 
-func (a *App) dirMarkView(c *ui.Context, dir string, reviewed bool) bool {
-	colors := a.look.palette
+func (a *App) dirMarkView(dir string, reviewed bool) {
 	label := locales.MarkFolderReviewed(dir)
-	icon, color := symCircle, colors.muted
+	icon := symCircle
 	if reviewed {
 		label = locales.MarkFolderUnread(dir)
-		icon, color = symCheck, a.activeAccent(c)
+		icon = symCheck
 	}
-	button := ui.Box(c).Size(changeMarkSize, changeMarkSize).Center().Shrink(0).Label(label)
-	clicked := button.Clicked()
-	button.Children(func() {
-		chromeIconView(c, icon, iconFontSize, color)
-	})
-	return clicked
+	ui.ButtonBase().Role(ui.RoleButton).Label(label).
+		Style(s.Width(changeMarkSize), s.Height(changeMarkSize), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
+		OnClick(func() {
+			a.setDirReviewed(dir, !reviewed)
+		}).
+		Children(func() {
+			chromeIconBound(icon, iconFontSize, func() s.Color {
+				if reviewed {
+					return a.activeAccent()
+				}
+				return a.currentPalette().muted
+			})
+		})
 }
 
-func (a *App) changeTreeFileRowView(c *ui.Context, item changeTreeRow) {
-	colors := a.look.palette
+func (a *App) changeTreeFileRowView(item changeTreeRow) {
 	change := item.change
 	reviewing := a.review.compare == compareReview
-	selected := change.Path == a.review.selected
-	row := ui.Row(c).FillWidth().Height(changeRowHeight).Gap(7).
-		Padding(0, 8, 0, 8+float32(item.depth)*changeTreeIndent).Radius(radiusControl).AlignItems(ui.Center)
-	switch {
-	case selected:
-		row.Background(colors.glassSelected)
-	case row.Hovered():
-		row.Background(colors.glassHover)
-	}
-	rowClicked := row.Clicked()
-	markClicked := false
-	row.Children(func() {
-		if reviewing {
-			markClicked = a.changeMarkView(c, change)
-		}
-		letter, color := kindLetter(change.Kind, colors)
-		ui.Text(c, letter).Font("monospace").FontSize(smallFontSize - 1).FontWeight(600).TextColor(color).Width(kindLetterWidth).Shrink(0)
-		text := ui.Text(c, path.Base(change.Path)).MaxLines(1).Shrink(1)
-		if reviewing && change.Reviewed {
-			text.TextColor(colors.muted)
-		}
-		if change.Kind == review.Renamed {
-			ui.Text(c, "← "+change.OldPath).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(1).MinWidth(0)
-		}
-		ui.Spacer(c)
-		a.changeCountsView(c, change)
-	})
-	switch {
-	case markClicked:
-		a.setReviewed(change.Path, !change.Reviewed)
-	case rowClicked:
+	selectedFn := func() bool { return change.Path == a.review.selectedSig.Get() }
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(changeRowHeight),
+		s.Gap(7),
+		s.Padding(0, 8, 0, 8+float32(item.depth)*changeTreeIndent),
+		s.Radius(radiusControl),
+		s.Align(s.Center),
+		s.Background(func() s.Color {
+			if selectedFn() {
+				return a.currentPalette().glassSelected
+			}
+			return s.Transparent
+		}),
+		hoverBg(func() s.Color {
+			if selectedFn() {
+				return a.currentPalette().glassSelected
+			}
+			return a.currentPalette().glassHover
+		}),
+	).OnClick(func() {
 		a.selectChange(change.Path)
-	}
+	}).Children(func() {
+		if reviewing {
+			a.changeMarkView(change, func() {
+				a.setReviewed(change.Path, !change.Reviewed)
+			})
+		}
+		letter := kindLetterChar(change.Kind)
+		ui.Text(letter).Style(
+			s.Font("monospace"),
+			s.FontSize(smallFontSize-1),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color {
+				_, color := kindLetter(change.Kind, a.currentPalette())
+				return color
+			}),
+			s.Width(kindLetterWidth),
+			s.NoShrink(true),
+		)
+		ui.Text(path.Base(change.Path)).Style(
+			s.MaxLines(1),
+			s.Shrink(1),
+			s.TextColor(func() s.Color {
+				colors := a.currentPalette()
+				if reviewing && change.Reviewed {
+					return colors.muted
+				}
+				return colors.text
+			}),
+		)
+		if change.Kind == review.Renamed {
+			ui.Text("← "+change.OldPath).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.MaxLines(1),
+				s.Shrink(1),
+				s.MinWidth(0),
+			)
+		}
+		ui.Spacer()
+		a.changeCountsView(change)
+	})
 }

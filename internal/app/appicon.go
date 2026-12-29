@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,10 +32,10 @@ func loadAppIcon() *ui.Bitmap {
 }
 
 // appIconView renders Perch's full-color macOS squircle icon at size×size DIPs.
-func appIconView(c *ui.Context, size float32) ui.Element {
+func appIconView(size float32) ui.Element {
 	bmp := loadAppIcon()
 	if bmp == nil {
-		return ui.Icon(c, iconPerch).FontSize(size * 0.6)
+		return ui.Icon(iconPerch).Style(s.FontSize(size * 0.6))
 	}
-	return ui.Image(c, bmp).Size(size, size).Shrink(0).Fit(ui.Contain).AccessHidden(true)
+	return ui.Image(bmp).Fit(ui.Contain).Style(s.Width(size), s.Height(size), s.NoShrink(true)).AccessHidden(true)
 }

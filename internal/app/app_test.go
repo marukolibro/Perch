@@ -78,13 +78,28 @@ func readFile(t *testing.T, root string, name string) string {
 	return string(data)
 }
 
+func assertReactiveHygiene(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	if got := tester.Untracked(); len(got) > 0 {
+		t.Errorf("untracked reads: %v", got)
+	}
+	if got := tester.StaticEffects(); len(got) > 0 {
+		t.Errorf("static effects: %v", got)
+	}
+	if got := tester.OwnedWrites(); len(got) > 0 {
+		t.Errorf("owned writes: %v", got)
+	}
+}
+
 func openWorkspace(t *testing.T, root string) (*App, *ui.Tester) {
 	t.Helper()
 	a := New()
 	if err := a.loadFolder(root); err != nil {
 		t.Fatal(err)
 	}
-	return a, ui.NewTester(a.view, testWidth, testHeight)
+	tester := ui.NewTester(a.view, float32(testWidth), float32(testHeight))
+	t.Cleanup(func() { assertReactiveHygiene(t, tester) })
+	return a, tester
 }
 
 func openSessionProject(t *testing.T, root string, sessionDir string) (*App, *ui.Tester, <-chan func()) {
@@ -96,7 +111,9 @@ func openSessionProject(t *testing.T, root string, sessionDir string) (*App, *ui
 	if err := a.loadFolder(root); err != nil {
 		t.Fatal(err)
 	}
-	return a, ui.NewTester(a.view, testWidth, testHeight), posted
+	tester := ui.NewTester(a.view, float32(testWidth), float32(testHeight))
+	t.Cleanup(func() { assertReactiveHygiene(t, tester) })
+	return a, tester, posted
 }
 
 func waitForSession(t *testing.T, a *App, tester *ui.Tester, posted <-chan func(), tabs int) {
@@ -467,6 +484,27 @@ func TestImageFollowsTheDisk(t *testing.T) {
 	}
 }
 
+func hasPopoverMenuItem(tester *ui.Tester, label string) bool {
+	for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio} {
+		if _, found := tester.AccessByRole(role, label); found {
+			return true
+		}
+	}
+	return false
+}
+
+func choosePopoverMenuItem(t *testing.T, tester *ui.Tester, label string) {
+	t.Helper()
+	for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio} {
+		if node, found := tester.AccessByRole(role, label); found {
+			tester.ClickAt(node.Bounds.Center())
+			tester.Frame()
+			return
+		}
+	}
+	t.Fatalf("no popover menu item %q; texts %q", label, tester.Texts())
+}
+
 func TestRootMenuCreatesAtTheWorkspaceRoot(t *testing.T) {
 	root := t.TempDir()
 	a, tester := openWorkspace(t, root)
@@ -476,14 +514,11 @@ func TestRootMenuCreatesAtTheWorkspaceRoot(t *testing.T) {
 	if !ok {
 		t.Fatalf("no tree; texts %q", tester.Texts())
 	}
-	tester.RightClickAt(tree.Bounds.X+20, tree.Bounds.Y+tree.Bounds.H-10)
-	if menu := tester.Menu(); !slices.Contains(menu, "New File…") || slices.Contains(menu, "Rename…") {
-		t.Fatalf("root menu %q", menu)
+	tester.RightClickAt(ui.Point{X: tree.Bounds.X + 20, Y: tree.Bounds.Y + tree.Bounds.H - 10})
+	if !hasPopoverMenuItem(tester, "New File…") || hasPopoverMenuItem(tester, "Rename…") {
+		t.Fatalf("root menu unexpected; texts %q", tester.Texts())
 	}
-	if err := tester.ChooseMenuItem("New File…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tester.Menu())
-	}
-	tester.Frame()
+	choosePopoverMenuItem(t, tester, "New File…")
 	tester.Type("root.txt")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
@@ -502,9 +537,9 @@ func TestRowMenuCoversTheWholeRow(t *testing.T) {
 	if !found {
 		t.Fatalf("no row; texts %q", tester.Texts())
 	}
-	tester.RightClickAt(row.Bounds.X+row.Bounds.W-20, row.Bounds.Y+row.Bounds.H/2)
-	if !slices.Contains(tester.Menu(), "Rename…") {
-		t.Errorf("the end of the row opened the menu %q", tester.Menu())
+	tester.RightClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W - 20, Y: row.Bounds.Y + row.Bounds.H/2})
+	if !hasPopoverMenuItem(tester, "Rename…") {
+		t.Errorf("the end of the row did not open Rename…; texts %q", tester.Texts())
 	}
 }
 
@@ -517,10 +552,7 @@ func TestNewFolderUsesTheClickedFolder(t *testing.T) {
 	if err := tester.RightClick("docs"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.ChooseMenuItem("New Folder…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tester.Menu())
-	}
-	tester.Frame()
+	choosePopoverMenuItem(t, tester, "New Folder…")
 	tester.Type("notes")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
@@ -566,13 +598,10 @@ func TestNewFileOpensAndAnExistingNameIsRefused(t *testing.T) {
 	if err := tester.RightClick("notes.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if menu := tester.Menu(); !slices.Contains(menu, "Rename…") || !slices.Contains(menu, "Move to Trash…") {
-		t.Fatalf("row menu %q", menu)
+	if !hasPopoverMenuItem(tester, "Rename…") || !hasPopoverMenuItem(tester, "Move to Trash…") {
+		t.Fatalf("row menu missing expected items; texts %q", tester.Texts())
 	}
-	if err := tester.ChooseMenuItem("New File…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tester.Menu())
-	}
-	tester.Frame()
+	choosePopoverMenuItem(t, tester, "New File…")
 	tester.Type("hello.go")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
@@ -595,10 +624,7 @@ func TestNewFileOpensAndAnExistingNameIsRefused(t *testing.T) {
 	if err := tester.RightClick("notes.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.ChooseMenuItem("New File…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tester.Menu())
-	}
-	tester.Frame()
+	choosePopoverMenuItem(t, tester, "New File…")
 	tester.Type("notes.txt")
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
@@ -661,7 +687,7 @@ func TestRenameFolderMovesItsTabs(t *testing.T) {
 	a.openFile("src/util.go")
 	tester.Frame()
 	clickFile(t, tester, "src")
-	if !a.tree.Open.Has("src") {
+	if !a.treeExpanded.Has("src") {
 		t.Fatal("the folder did not open in the tree")
 	}
 
@@ -689,7 +715,7 @@ func TestRenameFolderMovesItsTabs(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "src")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("old folder still there: %v", err)
 	}
-	if !a.tree.Open.Has("lib") || a.tree.Open.Has("src") {
+	if !a.treeExpanded.Has("lib") || a.treeExpanded.Has("src") {
 		t.Errorf("the tree's open folders are %q", a.openTreePaths())
 	}
 }
@@ -702,10 +728,7 @@ func TestTypingInTheRenameDialogReplacesTheName(t *testing.T) {
 	if err := tester.RightClick("notes.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.ChooseMenuItem("Rename…"); err != nil {
-		t.Fatalf("%v; menu %q", err, tester.Menu())
-	}
-	tester.Frame()
+	choosePopoverMenuItem(t, tester, "Rename…")
 	tester.Frame()
 	tester.Frame()
 	tester.Type("plan.txt")
@@ -1748,7 +1771,7 @@ func TestSidebarTooltipStaysClearOfTheWindowControls(t *testing.T) {
 	tester.Frame()
 
 	const buttonBottom float32 = (headerHeight + sidebarTabHeight) / 2
-	tester.Move(controlsGap+sidebarTabWidth/2, headerHeight/2)
+	tester.MoveTo(ui.Point{X: controlsGap + sidebarTabWidth/2, Y: headerHeight / 2})
 	tester.Advance(2 * time.Second)
 	tester.Frame()
 	tip, shown := tester.AccessByRole(ui.RoleTooltip, "")
@@ -1774,14 +1797,15 @@ func TestSessionSurvivesClosingAndReopening(t *testing.T) {
 	a.openFile("b.go")
 	a.openFile("c.txt")
 	tester.Frame()
-	a.documents[0].markdownView = markdownSource
+	a.documents[0].setMarkdownView(markdownSource)
 	b := a.documents[1]
 	b.editor.GoTo(editor.Pos{Line: 2, Col: 1})
 	appendText(b, "// unsaved\n")
 	a.chooseTab(1)
-	a.sidebarWidth = 300
-	a.sidebarTab = sidebarSearch
-	a.tree.Open.Add("dir")
+	a.setSidebarWidth(300)
+	a.setSidebarTab(sidebarSearch)
+	a.treeExpanded.Add("dir")
+	a.bumpTree()
 	tester.Frame()
 	b.editor.SetScrollY(200)
 	tester.Frame()
@@ -1822,7 +1846,7 @@ func TestSessionSurvivesClosingAndReopening(t *testing.T) {
 	if a2.sidebarTab != sidebarSearch {
 		t.Errorf("sidebar tab %d", a2.sidebarTab)
 	}
-	if !a2.tree.Open.Has("dir") {
+	if !a2.treeExpanded.Has("dir") {
 		t.Errorf("open folders %q", a2.openTreePaths())
 	}
 }
@@ -2038,7 +2062,7 @@ func TestWelcomeShowsOnlyExistingRecentProjects(t *testing.T) {
 	a.desktop = d
 	posted := make(chan func(), 1)
 	a.post = func(action func()) { posted <- action }
-	tester := ui.NewTester(a.view, testWidth, testHeight)
+	tester := ui.NewTester(a.view, float32(testWidth), float32(testHeight))
 	tester.Frame()
 	followPosts(t, posted, tester, func() bool { return len(a.recentProjects) > 0 })
 	tester.Frame()

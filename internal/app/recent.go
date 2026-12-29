@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/marukolibro/Perch/internal/session"
@@ -150,11 +151,12 @@ func (a *App) checkRecentRoots() {
 		return
 	}
 	a.recentChecked = true
+	a.recentCheckedSig.Set(true)
 	paths := slices.Clone(a.desktop.recent)
 	sessionDir := a.desktop.sessionDir
 	go func() {
 		projects := describeRecent(existingFolders(paths), sessionDir)
-		a.post(func() { a.recentProjects = projects })
+		a.post(func() { a.setRecentProjects(projects, true) })
 	}()
 }
 
@@ -236,7 +238,10 @@ func (d *Desktop) recentChanged() {
 	mygo.App.SetMenu(d.menu())
 	for _, a := range d.windows {
 		if a.window != nil {
-			a.window.Update(func() { a.recentChecked = false })
+			a.window.Update(func() {
+				a.recentChecked = false
+				a.recentCheckedSig.Set(false)
+			})
 		}
 	}
 }
@@ -301,30 +306,62 @@ func shortenProjectPath(full string) string {
 
 // recentProjectsView lists the recent projects under the welcome screen's
 // Open Folder button. Command and the number of one of the first few opens it.
-func (a *App) recentProjectsView(c *ui.Context) {
+func (a *App) recentProjectsView() {
 	if a.desktop == nil {
 		return
 	}
-	a.checkRecentRoots()
-	projects := a.recentProjects
-	if len(projects) == 0 {
-		return
-	}
-	for place, project := range projects[:min(len(projects), recentNumbered)] {
-		if numberedTabKeys[place].pressed(c, a.settings) {
-			a.openRecentProject(project.root)
+	ui.Watch(a.recentCheckedSig.Get, func(checked bool, _ bool) {
+		if !checked {
+			a.checkRecentRoots()
 		}
-	}
-	colors := a.look.palette
-	_, height := c.Size()
-	ui.Box(c).FillWidth().Height(1).Margin(8, 0, 4, 0).Background(colors.chromeBorder)
-	ui.Text(c, locales.RecentProjects()).FontSize(smallFontSize-1).FontWeight(600).TextColor(colors.muted).FillWidth().Padding(0, 8)
-	ui.Scroll(c).FillWidth().Height(recentListHeight(len(projects), height)).Label(locales.RecentProjects()).Children(func() {
-		ui.Column(c).FillWidth().Gap(recentListGap).Children(func() {
-			now := time.Now()
-			for place, project := range projects {
-				a.recentProjectRow(c, project, place, now)
+	})
+	ui.Show(func() bool {
+		a.recentRevSig.Get()
+		return len(a.recentProjects) > 0
+	}, func() {
+		ui.Dynamic(func() {
+			a.recentRevSig.Get()
+			cfg := a.settingsSig.Get()
+			for place, project := range a.recentProjects[:min(len(a.recentProjects), recentNumbered)] {
+				root := project.root
+				numberedTabKeys[place].register(cfg, func() {
+					a.openRecentProject(root)
+				})
 			}
+		})
+		ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(1),
+			s.Margin(8, 0, 4, 0),
+			s.Background(func() s.Color { return a.currentPalette().chromeBorder }),
+		)
+		ui.Text(locales.RecentProjects()).Style(
+			s.FontSize(smallFontSize-1),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.Width(s.Fill),
+			s.Padding(0, 8),
+		)
+		ui.ScrollView().Style(
+			s.Width(s.Fill),
+			s.Height(func() s.Length {
+				a.recentRevSig.Get()
+				height := ui.Current().Size().Get().Height
+				return s.Px(recentListHeight(len(a.recentProjects), height))
+			}),
+		).Label(locales.RecentProjects()).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(recentListGap)).Children(func() {
+				now := time.Now()
+				ui.For(func() []recentProject {
+					a.recentRevSig.Get()
+					return a.recentProjects
+				}, func(project recentProject) string {
+					return project.root
+				}, func(project recentProject) {
+					place := slices.IndexFunc(a.recentProjects, func(p recentProject) bool { return p.root == project.root })
+					a.recentProjectRow(project, place, now)
+				})
+			})
 		})
 	})
 }
@@ -337,30 +374,44 @@ func recentListHeight(count int, windowHeight float32) float32 {
 
 // recentProjectRow shows one recent project, its branch and when it was open,
 // and opens it on a click.
-func (a *App) recentProjectRow(c *ui.Context, project recentProject, place int, now time.Time) {
-	colors := a.look.palette
+func (a *App) recentProjectRow(project recentProject, place int, now time.Time) {
 	name := filepath.Base(project.root)
-	row := ui.ButtonBase(c.Key(project.root)).FillWidth().Height(recentRowHeight).Gap(9).Padding(6, 8).Radius(radiusControl).Label(name)
-	if row.Hovered() {
-		row.Background(colors.glassHover)
-	}
-	clicked := row.Clicked()
-	row.Children(func() {
-		chromeIconView(c, symFolder, iconFontSize, a.activeAccent(c))
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, name).FontWeight(500).MaxLines(1)
-			ui.Text(c, shortenProjectPath(project.root)).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1)
+	ui.ButtonBase().Key(project.root).Label(name).
+		Style(
+			s.Width(s.Fill),
+			s.Height(recentRowHeight),
+			s.Gap(9),
+			s.Padding(6, 8),
+			s.Radius(radiusControl),
+			hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+		).
+		OnClick(func() {
+			a.openRecentProject(project.root)
+		}).
+		Children(func() {
+			chromeIconBound(symFolder, iconFontSize, func() s.Color { return a.activeAccent() })
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(name).Style(s.FontWeight(500), s.MaxLines(1))
+				ui.Text(shortenProjectPath(project.root)).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+				)
+			})
+			if about := recentAbout(project, now); about != "" {
+				ui.Text(about).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+					s.MaxLines(1),
+					s.NoShrink(true),
+				)
+			}
+			if place >= 0 && place < recentNumbered {
+				a.keycapDynamic(func() string {
+					return numberedTabKeys[place].binding(a.settingsSig.Get()).label()
+				})
+			}
 		})
-		if about := recentAbout(project, now); about != "" {
-			ui.Text(c, about).FontSize(smallFontSize - 1).TextColor(colors.muted).MaxLines(1).Shrink(0)
-		}
-		if place < recentNumbered {
-			a.keycapView(c, numberedTabKeys[place].binding(a.settings).label())
-		}
-	})
-	if clicked {
-		a.openRecentProject(project.root)
-	}
 }
 
 // recentAbout joins a recent project's branch and when it was last open.

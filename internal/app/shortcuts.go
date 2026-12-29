@@ -226,9 +226,12 @@ func (command shortcutAction) binding(s settings.Settings) keyCombo {
 	return command.defaults
 }
 
-func (command shortcutAction) pressed(c *ui.Context, s settings.Settings) bool {
-	k := command.binding(s)
-	return k.key != "" && c.Shortcut(k.mods, shortcutKeys[k.key])
+func (command shortcutAction) register(cfg settings.Settings, fn func()) {
+	k := command.binding(cfg)
+	if k.key == "" {
+		return
+	}
+	ui.Shortcut(k.mods, shortcutKeys[k.key], fn)
 }
 
 // nativeShortcutOwner finds shortcuts supplied by menu roles, such as Copy and Quit.

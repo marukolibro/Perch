@@ -36,7 +36,7 @@ func (a *App) moveToChange(step int) {
 		return
 	}
 	if d.showsPreview() {
-		d.markdownView = markdownSource
+		d.setMarkdownView(markdownSource)
 	}
 	before := d.editor.Selection()
 	from := d.editor.CursorPos().Line
@@ -72,7 +72,7 @@ func (a *App) moveThroughDiff(step int) {
 		return // The change is still being read.
 	}
 	if r.diff != nil {
-		r.view = changeSource
+		r.setView(changeSource)
 	}
 	if stepDiff(r.diff, step) {
 		return
@@ -143,7 +143,7 @@ func neighbourChange(changes []review.Change, relPath string, step int) string {
 func (a *App) landOnChange() {
 	r := &a.review
 	if r.landing != landNowhere && r.diff != nil && !r.diff.Comparing() && len(r.diff.Hunks()) > 0 {
-		r.view = changeSource
+		r.setView(changeSource)
 	}
 	r.landing = landDiff(r.diff, r.unreadable, r.landing)
 }
