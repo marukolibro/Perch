@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/marukolibro/Perch/internal/settings"
 	"github.com/marukolibro/Perch/locales"
 )
 
@@ -62,9 +63,20 @@ func (a *App) view() {
 	c := ui.Current()
 	a.pathPopover = nil
 	c.SetMenuPresentation(ui.PopoverMenus)
+	type themePairKey struct {
+		theme  settings.Theme
+		accent settings.Accent
+	}
+	ui.Watch(func() themePairKey {
+		cfg := a.settingsSig.Get()
+		return themePairKey{theme: cfg.Theme, accent: cfg.Accent}
+	}, func(key themePairKey, _ themePairKey) {
+		light := a.lookForAppearance(key.theme, key.accent, false)
+		dark := a.lookForAppearance(key.theme, key.accent, true)
+		c.SetThemes(light.theme, dark.theme)
+	})
 	ui.Effect(func() {
 		a.look = a.currentLook()
-		c.SetTheme(a.look.theme)
 	})
 	ui.Effect(func() {
 		a.setWindowHidden(c.WindowHidden().Get())
@@ -87,20 +99,37 @@ func (a *App) view() {
 		cfg := a.settingsSig.Get()
 		newUntitledKeys.register(cfg, a.newUntitledDocument)
 	})
+	lastTitle := ""
+	ui.Effect(func() {
+		root := a.rootSig.Get()
+		a.docsRevSig.Get()
+		if a.setWindowTitle == nil {
+			return
+		}
+		title := "Perch"
+		switch {
+		case root != "":
+			title = filepath.Base(root)
+		case a.activeDocument() != nil:
+			title = a.activeDocument().name()
+		}
+		if title != lastTitle {
+			lastTitle = title
+			a.setWindowTitle(title)
+		}
+	})
 	ui.Show(func() bool {
 		a.docsRevSig.Get()
 		return a.rootSig.Get() == "" && len(a.documents) == 0
 	}, func() {
 		a.welcomeView()
 	}, func() {
-		a.themedBox(a.shellTheme).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		a.themedBox(a.shellTheme).Style(s.Width(s.Fill), s.Height(s.Fill)).OnFileDrop(a.openDroppedPaths).Children(func() {
 			ui.Split(a.sidebarWidthSig, func() {
 				a.themedBox(func() *ui.Theme { return a.currentLook().theme }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.sidebarView)
 			}, func() {
 				a.themedBox(func() *ui.Theme { return a.currentLook().theme }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.mainView)
-			}).Collapsed(func() bool {
-				return a.rootSig.Get() == "" || a.sidebarHiddenSig.Get()
-			}).Limits(ui.SplitLimits{FirstMin: minSidebarWidth}).Style(s.Width(s.Fill), s.Height(s.Fill))
+			}).Collapsed(a.sidebarCollapsed).Limits(ui.SplitLimits{FirstMin: minSidebarWidth}).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		a.quickOpenView()
 		a.projectSymbolsView()
@@ -761,8 +790,12 @@ func (a *App) mainView() {
 	})
 }
 
+func (a *App) sidebarCollapsed() bool {
+	return a.rootSig.Get() == "" || a.sidebarHiddenSig.Get()
+}
+
 func (a *App) islandLeftPad() float32 {
-	if a.sidebarHiddenSig.Get() {
+	if a.sidebarCollapsed() {
 		return panelMargin
 	}
 	return panelGap
@@ -823,7 +856,7 @@ func (a *App) tabsView() {
 		s.NoShrink(true),
 		s.Gap(8),
 		s.PaddingStart(func() float32 {
-			if a.sidebarHiddenSig.Get() {
+			if a.sidebarCollapsed() {
 				return max(panelMargin, c.TitleBar().Get().Left+controlsGap)
 			}
 			return a.islandLeftPad()
@@ -963,7 +996,7 @@ func (a *App) stageRightControls() {
 		})
 		a.splitButtonsView()
 	})
-	ui.Show(a.sidebarHiddenSig.Get, func() {
+	ui.Show(a.sidebarCollapsed, func() {
 		a.sidebarGlassIconButton(symSettings, locales.SettingsTitle(), a.showSettings)
 	})
 }
@@ -1142,7 +1175,7 @@ func (a *App) pathBarView(d *document) {
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(a.activeAccent)).AccessHidden(true)
 			})
 			ui.DynamicOn(d.pathSig.Get, func(p string) {
-				if d.external {
+				if d.outsideWorkspace() || d.untitled || a.root == "" {
 					a.pathCrumbsView(d.displayPath())
 				} else {
 					a.pathLinksView(p)

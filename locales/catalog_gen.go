@@ -3322,13 +3322,13 @@ func (msgs Messages) EmptyFolder() string {
 	return Catalog.Format(msgs.locale, "emptyFolder", nil)
 }
 
-// DropFolderHint says "You can also drop a folder here"
+// DropFolderHint says "You can also drop a folder or file here"
 // in the language the app shows.
 func DropFolderHint() string {
 	return Catalog.Say("dropFolderHint", nil)
 }
 
-// DropFolderHint says "You can also drop a folder here"
+// DropFolderHint says "You can also drop a folder or file here"
 // in the language of msgs.
 func (msgs Messages) DropFolderHint() string {
 	return Catalog.Format(msgs.locale, "dropFolderHint", nil)
@@ -6320,4 +6320,328 @@ func BrowserOpenFailed(name string) string {
 // in the language of msgs.
 func (msgs Messages) BrowserOpenFailed(name string) string {
 	return Catalog.Format(msgs.locale, "browserOpenFailed", map[string]any{"name": name})
+}
+
+// MenuOpenFile says "Open File…"
+// in the language the app shows.
+func MenuOpenFile() string {
+	return Catalog.Say("menuOpenFile", nil)
+}
+
+// MenuOpenFile says "Open File…"
+// in the language of msgs.
+func (msgs Messages) MenuOpenFile() string {
+	return Catalog.Format(msgs.locale, "menuOpenFile", nil)
+}
+
+// FileDialogFailed says "Could not open the file picker"
+// in the language the app shows.
+func FileDialogFailed() string {
+	return Catalog.Say("fileDialogFailed", nil)
+}
+
+// FileDialogFailed says "Could not open the file picker"
+// in the language of msgs.
+func (msgs Messages) FileDialogFailed() string {
+	return Catalog.Format(msgs.locale, "fileDialogFailed", nil)
+}
+
+// SectionFileTypes says "File Types"
+// in the language the app shows.
+func SectionFileTypes() string {
+	return Catalog.Say("sectionFileTypes", nil)
+}
+
+// SectionFileTypes says "File Types"
+// in the language of msgs.
+func (msgs Messages) SectionFileTypes() string {
+	return Catalog.Format(msgs.locale, "sectionFileTypes", nil)
+}
+
+// SettingsFileTypesDesc says "Choose which files open in Perch on double-click"
+// in the language the app shows.
+func SettingsFileTypesDesc() string {
+	return Catalog.Say("settingsFileTypesDesc", nil)
+}
+
+// SettingsFileTypesDesc says "Choose which files open in Perch on double-click"
+// in the language of msgs.
+func (msgs Messages) SettingsFileTypesDesc() string {
+	return Catalog.Format(msgs.locale, "settingsFileTypesDesc", nil)
+}
+
+// FileTypesHeading says "Open by Default"
+// in the language the app shows.
+func FileTypesHeading() string {
+	return Catalog.Say("fileTypesHeading", nil)
+}
+
+// FileTypesHeading says "Open by Default"
+// in the language of msgs.
+func (msgs Messages) FileTypesHeading() string {
+	return Catalog.Format(msgs.locale, "fileTypesHeading", nil)
+}
+
+// FileTypesSubtitle says "Double-clicking enabled file types in Finder opens them directly in Perch."
+// in the language the app shows.
+func FileTypesSubtitle() string {
+	return Catalog.Say("fileTypesSubtitle", nil)
+}
+
+// FileTypesSubtitle says "Double-clicking enabled file types in Finder opens them directly in Perch."
+// in the language of msgs.
+func (msgs Messages) FileTypesSubtitle() string {
+	return Catalog.Format(msgs.locale, "fileTypesSubtitle", nil)
+}
+
+// FileTypesActiveCount says "{count, plural, one {# type enabled} other {# types enabled}}"
+// in the language the app shows.
+func FileTypesActiveCount(count int) string {
+	return Catalog.Say("fileTypesActiveCount", map[string]any{"count": count})
+}
+
+// FileTypesActiveCount says "{count, plural, one {# type enabled} other {# types enabled}}"
+// in the language of msgs.
+func (msgs Messages) FileTypesActiveCount(count int) string {
+	return Catalog.Format(msgs.locale, "fileTypesActiveCount", map[string]any{"count": count})
+}
+
+// FileTypesRestoreAll says "Restore All"
+// in the language the app shows.
+func FileTypesRestoreAll() string {
+	return Catalog.Say("fileTypesRestoreAll", nil)
+}
+
+// FileTypesRestoreAll says "Restore All"
+// in the language of msgs.
+func (msgs Messages) FileTypesRestoreAll() string {
+	return Catalog.Format(msgs.locale, "fileTypesRestoreAll", nil)
+}
+
+// FileTypesEnableAll says "Enable All"
+// in the language the app shows.
+func FileTypesEnableAll() string {
+	return Catalog.Say("fileTypesEnableAll", nil)
+}
+
+// FileTypesEnableAll says "Enable All"
+// in the language of msgs.
+func (msgs Messages) FileTypesEnableAll() string {
+	return Catalog.Format(msgs.locale, "fileTypesEnableAll", nil)
+}
+
+// FileTypesNotInstalled says "Install Perch.app in Applications to register default file handlers."
+// in the language the app shows.
+func FileTypesNotInstalled() string {
+	return Catalog.Say("fileTypesNotInstalled", nil)
+}
+
+// FileTypesNotInstalled says "Install Perch.app in Applications to register default file handlers."
+// in the language of msgs.
+func (msgs Messages) FileTypesNotInstalled() string {
+	return Catalog.Format(msgs.locale, "fileTypesNotInstalled", nil)
+}
+
+// FileTypesCustomTitle says "Custom Extension"
+// in the language the app shows.
+func FileTypesCustomTitle() string {
+	return Catalog.Say("fileTypesCustomTitle", nil)
+}
+
+// FileTypesCustomTitle says "Custom Extension"
+// in the language of msgs.
+func (msgs Messages) FileTypesCustomTitle() string {
+	return Catalog.Format(msgs.locale, "fileTypesCustomTitle", nil)
+}
+
+// FileTypesCustomPlaceholder says ".vue, .proto, .tf"
+// in the language the app shows.
+func FileTypesCustomPlaceholder() string {
+	return Catalog.Say("fileTypesCustomPlaceholder", nil)
+}
+
+// FileTypesCustomPlaceholder says ".vue, .proto, .tf"
+// in the language of msgs.
+func (msgs Messages) FileTypesCustomPlaceholder() string {
+	return Catalog.Format(msgs.locale, "fileTypesCustomPlaceholder", nil)
+}
+
+// FileTypesSetDefault says "Set as Default"
+// in the language the app shows.
+func FileTypesSetDefault() string {
+	return Catalog.Say("fileTypesSetDefault", nil)
+}
+
+// FileTypesSetDefault says "Set as Default"
+// in the language of msgs.
+func (msgs Messages) FileTypesSetDefault() string {
+	return Catalog.Format(msgs.locale, "fileTypesSetDefault", nil)
+}
+
+// FileTypesInvalidExt says "Enter a valid file extension such as .vue or .proto"
+// in the language the app shows.
+func FileTypesInvalidExt() string {
+	return Catalog.Say("fileTypesInvalidExt", nil)
+}
+
+// FileTypesInvalidExt says "Enter a valid file extension such as .vue or .proto"
+// in the language of msgs.
+func (msgs Messages) FileTypesInvalidExt() string {
+	return Catalog.Format(msgs.locale, "fileTypesInvalidExt", nil)
+}
+
+// FileTypesCategoryDocs says "Documents & Text"
+// in the language the app shows.
+func FileTypesCategoryDocs() string {
+	return Catalog.Say("fileTypesCategoryDocs", nil)
+}
+
+// FileTypesCategoryDocs says "Documents & Text"
+// in the language of msgs.
+func (msgs Messages) FileTypesCategoryDocs() string {
+	return Catalog.Format(msgs.locale, "fileTypesCategoryDocs", nil)
+}
+
+// FileTypesCategoryConfig says "Configuration & Data"
+// in the language the app shows.
+func FileTypesCategoryConfig() string {
+	return Catalog.Say("fileTypesCategoryConfig", nil)
+}
+
+// FileTypesCategoryConfig says "Configuration & Data"
+// in the language of msgs.
+func (msgs Messages) FileTypesCategoryConfig() string {
+	return Catalog.Format(msgs.locale, "fileTypesCategoryConfig", nil)
+}
+
+// FileTypesCategoryCode says "Source Code"
+// in the language the app shows.
+func FileTypesCategoryCode() string {
+	return Catalog.Say("fileTypesCategoryCode", nil)
+}
+
+// FileTypesCategoryCode says "Source Code"
+// in the language of msgs.
+func (msgs Messages) FileTypesCategoryCode() string {
+	return Catalog.Format(msgs.locale, "fileTypesCategoryCode", nil)
+}
+
+// FileTypesStatusPerch says "Default: Perch"
+// in the language the app shows.
+func FileTypesStatusPerch() string {
+	return Catalog.Say("fileTypesStatusPerch", nil)
+}
+
+// FileTypesStatusPerch says "Default: Perch"
+// in the language of msgs.
+func (msgs Messages) FileTypesStatusPerch() string {
+	return Catalog.Format(msgs.locale, "fileTypesStatusPerch", nil)
+}
+
+// FileTypesStatusPartial says "Partially set to Perch"
+// in the language the app shows.
+func FileTypesStatusPartial() string {
+	return Catalog.Say("fileTypesStatusPartial", nil)
+}
+
+// FileTypesStatusPartial says "Partially set to Perch"
+// in the language of msgs.
+func (msgs Messages) FileTypesStatusPartial() string {
+	return Catalog.Format(msgs.locale, "fileTypesStatusPartial", nil)
+}
+
+// FileTypesStatusCurrent says "Current default: {app}"
+// in the language the app shows.
+func FileTypesStatusCurrent(app string) string {
+	return Catalog.Say("fileTypesStatusCurrent", map[string]any{"app": app})
+}
+
+// FileTypesStatusCurrent says "Current default: {app}"
+// in the language of msgs.
+func (msgs Messages) FileTypesStatusCurrent(app string) string {
+	return Catalog.Format(msgs.locale, "fileTypesStatusCurrent", map[string]any{"app": app})
+}
+
+// FileTypesStatusNone says "No default app"
+// in the language the app shows.
+func FileTypesStatusNone() string {
+	return Catalog.Say("fileTypesStatusNone", nil)
+}
+
+// FileTypesStatusNone says "No default app"
+// in the language of msgs.
+func (msgs Messages) FileTypesStatusNone() string {
+	return Catalog.Format(msgs.locale, "fileTypesStatusNone", nil)
+}
+
+// FileTypesApplied says "Set {name} to open in Perch"
+// in the language the app shows.
+func FileTypesApplied(name string) string {
+	return Catalog.Say("fileTypesApplied", map[string]any{"name": name})
+}
+
+// FileTypesApplied says "Set {name} to open in Perch"
+// in the language of msgs.
+func (msgs Messages) FileTypesApplied(name string) string {
+	return Catalog.Format(msgs.locale, "fileTypesApplied", map[string]any{"name": name})
+}
+
+// FileTypesRestored says "Restored default handler for {name}"
+// in the language the app shows.
+func FileTypesRestored(name string) string {
+	return Catalog.Say("fileTypesRestored", map[string]any{"name": name})
+}
+
+// FileTypesRestored says "Restored default handler for {name}"
+// in the language of msgs.
+func (msgs Messages) FileTypesRestored(name string) string {
+	return Catalog.Format(msgs.locale, "fileTypesRestored", map[string]any{"name": name})
+}
+
+// FileTypesFailed says "Could not update handler for {name}"
+// in the language the app shows.
+func FileTypesFailed(name string) string {
+	return Catalog.Say("fileTypesFailed", map[string]any{"name": name})
+}
+
+// FileTypesFailed says "Could not update handler for {name}"
+// in the language of msgs.
+func (msgs Messages) FileTypesFailed(name string) string {
+	return Catalog.Format(msgs.locale, "fileTypesFailed", map[string]any{"name": name})
+}
+
+// FileTypesPresetText says "Plain Text"
+// in the language the app shows.
+func FileTypesPresetText() string {
+	return Catalog.Say("fileTypesPresetText", nil)
+}
+
+// FileTypesPresetText says "Plain Text"
+// in the language of msgs.
+func (msgs Messages) FileTypesPresetText() string {
+	return Catalog.Format(msgs.locale, "fileTypesPresetText", nil)
+}
+
+// FileTypesPresetLog says "Logs"
+// in the language the app shows.
+func FileTypesPresetLog() string {
+	return Catalog.Say("fileTypesPresetLog", nil)
+}
+
+// FileTypesPresetLog says "Logs"
+// in the language of msgs.
+func (msgs Messages) FileTypesPresetLog() string {
+	return Catalog.Format(msgs.locale, "fileTypesPresetLog", nil)
+}
+
+// FileTypesPresetEnv says "Env & INI"
+// in the language the app shows.
+func FileTypesPresetEnv() string {
+	return Catalog.Say("fileTypesPresetEnv", nil)
+}
+
+// FileTypesPresetEnv says "Env & INI"
+// in the language of msgs.
+func (msgs Messages) FileTypesPresetEnv() string {
+	return Catalog.Format(msgs.locale, "fileTypesPresetEnv", nil)
 }

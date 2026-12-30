@@ -393,7 +393,7 @@
   },
   "parentFolder": "Parent Folder",
   "emptyFolder": "This folder is empty",
-  "dropFolderHint": "You can also drop a folder here",
+  "dropFolderHint": "You can also drop a folder or file here",
   "dropFolderNotFile": "Drop a folder to open it as a project",
   "hintOpenFile": "Open a file",
   "hintSearchProject": "Search the project",
@@ -684,5 +684,39 @@
   "newScratchpadButton": "New Scratchpad",
   "openInBrowser": "Open in Browser",
   "openInBrowserShort": "Browser",
-  "browserOpenFailed": "Could not open {name} in browser"
+  "browserOpenFailed": "Could not open {name} in browser",
+  "menuOpenFile": "Open File…",
+  "fileDialogFailed": "Could not open the file picker",
+  "sectionFileTypes": "File Types",
+  "settingsFileTypesDesc": "Choose which files open in Perch on double-click",
+  "fileTypesHeading": "Open by Default",
+  "fileTypesSubtitle": "Double-clicking enabled file types in Finder opens them directly in Perch.",
+  "fileTypesActiveCount": "{count, plural, one {# type enabled} other {# types enabled}}",
+  "@fileTypesActiveCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileTypesRestoreAll": "Restore All",
+  "fileTypesEnableAll": "Enable All",
+  "fileTypesNotInstalled": "Install Perch.app in Applications to register default file handlers.",
+  "fileTypesCustomTitle": "Custom Extension",
+  "fileTypesCustomPlaceholder": ".vue, .proto, .tf",
+  "fileTypesSetDefault": "Set as Default",
+  "fileTypesInvalidExt": "Enter a valid file extension such as .vue or .proto",
+  "fileTypesCategoryDocs": "Documents & Text",
+  "fileTypesCategoryConfig": "Configuration & Data",
+  "fileTypesCategoryCode": "Source Code",
+  "fileTypesStatusPerch": "Default: Perch",
+  "fileTypesStatusPartial": "Partially set to Perch",
+  "fileTypesStatusCurrent": "Current default: {app}",
+  "fileTypesStatusNone": "No default app",
+  "fileTypesApplied": "Set {name} to open in Perch",
+  "fileTypesRestored": "Restored default handler for {name}",
+  "fileTypesFailed": "Could not update handler for {name}",
+  "fileTypesPresetText": "Plain Text",
+  "fileTypesPresetLog": "Logs",
+  "fileTypesPresetEnv": "Env & INI"
 }

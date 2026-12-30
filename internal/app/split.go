@@ -359,34 +359,39 @@ func (a *App) paneTabStrip(leaf *paneNode, inIsland bool) {
 			}, inIsland)
 		})
 		if !inIsland {
-			plusHover := ui.NewSignal(false)
-			ui.ButtonBase().Role(ui.RoleButton).Label(locales.MenuNewUntitled()).Tooltip(locales.MenuNewUntitled()).
-				Style(
-					s.Width(26),
-					s.Height(26),
-					s.Radius(13),
-					s.NoShrink(true),
-					s.Align(s.Center),
-					s.Justify(s.Center),
-					ui.Animate(motionMicro),
-					s.Background(func() s.Color {
-						if plusHover.Get() {
-							return a.sidebarPillFill(true)
-						}
-						return s.Transparent
-					}),
-				).OnHover(plusHover.Set).OnClick(a.newUntitledDocument).Children(func() {
-				ui.Text("+").Style(
-					s.FontSize(16),
-					s.TextColor(func() s.Color {
-						if plusHover.Get() {
-							return a.currentPalette().text
-						}
-						return a.vibrancyInk(false)
-					}),
-				)
-			})
+			a.newUntitledTabButton()
 		}
+	})
+}
+
+func (a *App) newUntitledTabButton() {
+	plusHover := ui.NewSignal(false)
+	tipFn := func() string {
+		label := locales.MenuNewUntitled()
+		if key := newUntitledKeys.binding(a.settingsSig.Get()).label(); key != "" {
+			return label + "  " + key
+		}
+		return label
+	}
+	ui.ButtonBase().Role(ui.RoleButton).Label(locales.MenuNewUntitled()).Tooltip(tipFn).
+		Style(
+			s.Width(chromeControlHeight),
+			s.Height(chromeControlHeight),
+			s.Radius(radiusPill),
+			s.NoShrink(true),
+			s.Align(s.Center),
+			s.Justify(s.Center),
+			ui.Animate(motionMicro),
+			s.Background(func() s.Color {
+				if plusHover.Get() {
+					return a.sidebarPillFill(true)
+				}
+				return s.Transparent
+			}),
+		).OnHover(plusHover.Set).OnClick(a.newUntitledDocument).Children(func() {
+		chromeIconBound(symPlus, sidebarTabIconSize, func() s.Color {
+			return a.vibrancyInk(plusHover.Get())
+		})
 	})
 }
 
@@ -676,10 +681,12 @@ func (a *App) tabMenu(m *ui.Menu, leaf *paneNode, d *document, index int) {
 		})
 		m.Separator()
 	}
-	if d.external {
-		m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
-			a.copyText(d.path)
-		})
+	if d.outsideWorkspace() || d.untitled || a.root == "" {
+		if !d.untitled {
+			m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
+				a.copyText(d.path)
+			})
+		}
 		if d.isHTML() {
 			m.Item(locales.OpenInBrowser()).Icon(icons.browser).OnClick(func() {
 				a.openDocumentInBrowser(d)

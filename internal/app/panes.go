@@ -624,7 +624,7 @@ func (a *App) focusPane(id uint64) {
 		a.panes.setZoomed(0)
 	}
 	a.syncPaneViews()
-	if tab := leaf.activeTab(); tab != nil && tab.doc != nil && !tab.doc.external {
+	if tab := leaf.activeTab(); tab != nil && tab.doc != nil && !tab.doc.outsideWorkspace() && !tab.doc.untitled {
 		a.treeSelected.Set(tab.doc.path)
 	}
 }
@@ -713,7 +713,7 @@ func (a *App) choosePaneTab(pane *paneNode, index int) {
 	pane.bumpTabs()
 	a.panes.setFocused(pane.id)
 	a.syncPaneViews()
-	if d := pane.activeDoc(); d != nil && !d.external {
+	if d := pane.activeDoc(); d != nil && !d.outsideWorkspace() && !d.untitled {
 		a.recordRecentFile(d.path)
 		a.treeSelected.Set(d.path)
 	}

@@ -37,10 +37,10 @@ func (a *App) keycapDynamic(labelFn func() string) {
 	})
 }
 
-const welcomeCardWidth float32 = 468
+const welcomeCardWidth float32 = 500
 
 // welcomeView floats a Liquid Glass hero card over the native macOS glass window
-// and invites opening a folder via button, recent list, or drag-and-drop.
+// and invites opening a folder or file via button, recent list, or drag-and-drop.
 func (a *App) welcomeView() {
 	dragging := ui.NewSignal(false)
 	page := ui.Column().Style(
@@ -52,11 +52,7 @@ func (a *App) welcomeView() {
 			}
 			return s.Background(a.currentPalette().sidebar)
 		}),
-	).OnFileDragOver(dragging.Set).OnFileDrop(func(dropped []string) {
-		if len(dropped) > 0 {
-			a.openDroppedFolder(dropped[0])
-		}
-	})
+	).OnFileDragOver(dragging.Set).OnFileDrop(a.openDroppedPaths)
 	page.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(sidebarHeaderHeight), s.NoShrink(true), s.Padding(0, 14), s.Align(s.Center)).DragWindow().Children(func() {
 			ui.Spacer()
@@ -81,8 +77,8 @@ func (a *App) welcomeView() {
 				ui.Box().Style(s.Height(6))
 				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 					a.glassTintButton(locales.OpenFolder(), a.chooseFolder)
+					a.glassActionButton(locales.OpenFile(), a.chooseFile)
 					a.glassActionButton(locales.NewScratchpadButton(), a.newUntitledDocument)
-					a.keycapDynamic(func() string { return newUntitledKeys.binding(a.settingsSig.Get()).label() })
 				})
 				a.recentProjectsView()
 				a.dropHintView(dragging)
@@ -125,17 +121,24 @@ func (a *App) dropHintView(dragging *ui.Signal[bool]) {
 	})
 }
 
-// openDroppedFolder opens a folder dropped on the welcome screen, and says so
-// when what was dropped is not a folder.
-func (a *App) openDroppedFolder(path string) {
-	info, err := os.Stat(path)
-	switch {
-	case err != nil:
-		a.setNotice(toast{title: locales.FolderOpenFailed(), detail: err.Error()})
-	case !info.IsDir():
-		a.setNotice(toast{title: locales.DropFolderNotFile()})
-	case a.desktop != nil:
-		a.desktop.openFolder(a, path)
+// openDroppedPaths opens files dropped onto the window directly as editable
+// tabs and opens dropped folders as projects.
+func (a *App) openDroppedPaths(paths []string) {
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			a.setNotice(openFailure(p, err))
+			continue
+		}
+		if info.IsDir() {
+			if a.desktop != nil {
+				a.desktop.openFolder(a, p)
+			} else {
+				a.openFolder(p)
+			}
+			continue
+		}
+		a.openStandaloneFile(p)
 	}
 }
 

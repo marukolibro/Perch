@@ -236,7 +236,7 @@ func (a *App) fileHistoryLoaded(commits []review.Commit, err error) {
 
 // gitButtonsView puts the document's blame switch and history on its path bar.
 func (a *App) gitButtonsView(d *document) {
-	if d.external || d.editor == nil || d.isRasterImage() {
+	if d.outsideWorkspace() || d.untitled || a.root == "" || d.editor == nil || d.isRasterImage() {
 		return
 	}
 	ui.Show(func() bool {

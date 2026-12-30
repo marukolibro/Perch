@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/marukolibro/Perch/internal/fileassoc"
 	"github.com/marukolibro/Perch/internal/search"
 	"github.com/marukolibro/Perch/internal/settings"
 	"github.com/marukolibro/Perch/locales"
@@ -163,6 +164,13 @@ func (a *App) paletteCommands() []paletteEntry {
 			icon:     icon,
 			shortcut: shortcut,
 			run:      run,
+		})
+	}
+	add("openfiledialog", locales.MenuOpenFile(), locales.CommandCategoryFiles(), "open file standalone disk", symFileDoc, openFileKeys, a.chooseFile)
+	add("openfolderdialog", locales.MenuOpenFolder(), locales.CommandCategoryFiles(), "open folder workspace project", symFolder, openFolderKeys, a.chooseFolder)
+	if fileassoc.Supported() {
+		add("fileassoc", locales.SectionFileTypes(), locales.CommandCategoryFiles(), "default app file association extension double click md go yaml", symFileDoc, shortcutAction{}, func() {
+			a.showSettingsPage(settingsFileTypes)
 		})
 	}
 	add("newuntitled", locales.MenuNewUntitled(), locales.CommandCategoryFiles(), "new blank scratchpad file untitled", symFilePlus, newUntitledKeys, a.newUntitledDocument)

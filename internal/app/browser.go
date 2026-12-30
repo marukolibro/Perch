@@ -52,7 +52,7 @@ func (a *App) openDocumentInBrowser(d *document) {
 		}
 	}
 	absPath := d.absolutePath(a.root)
-	if !d.external {
+	if !d.outsideWorkspace() && !d.untitled {
 		entry, err := workspace.Stat(a.root, d.path)
 		if err != nil {
 			a.tell(openFailure(d.path, err))

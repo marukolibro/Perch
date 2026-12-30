@@ -29,7 +29,8 @@ type shortcutAction struct {
 var (
 	settingsKeys          = shortcutAction{"settings", locales.MenuSettings, keyCombo{ui.Cmd, ","}}
 	newWindowKeys         = shortcutAction{"newWindow", locales.MenuNewWindow, keyCombo{ui.Cmd | ui.Shift, "N"}}
-	openFolderKeys        = shortcutAction{"openFolder", locales.MenuOpenFolder, keyCombo{ui.Cmd, "O"}}
+	openFileKeys          = shortcutAction{"openFile", locales.MenuOpenFile, keyCombo{ui.Cmd, "O"}}
+	openFolderKeys        = shortcutAction{"openFolder", locales.MenuOpenFolder, keyCombo{ui.Cmd | ui.Alt, "O"}}
 	newUntitledKeys       = shortcutAction{"newUntitled", locales.MenuNewUntitled, keyCombo{ui.Cmd, "N"}}
 	newWorkspaceFileKeys  = shortcutAction{"newWorkspaceFile", locales.MenuNewWorkspaceFile, keyCombo{ui.Cmd | ui.Alt, "N"}}
 	commandPaletteKeys    = shortcutAction{"commandPalette", locales.MenuCommandPalette, keyCombo{ui.Cmd, "K"}}
@@ -96,7 +97,7 @@ var shortcutGroups = []struct {
 	title   func() string
 	actions []shortcutAction
 }{
-	{locales.MenuFile, []shortcutAction{newUntitledKeys, newWorkspaceFileKeys, openFolderKeys, commandPaletteKeys, goToFileKeys, newWindowKeys, saveKeys, formatDocumentKeys, copyLineRefKeys, closeTabKeys, reopenClosedTabKeys, closeWindowKeys}},
+	{locales.MenuFile, []shortcutAction{newUntitledKeys, newWorkspaceFileKeys, openFileKeys, openFolderKeys, commandPaletteKeys, goToFileKeys, newWindowKeys, saveKeys, formatDocumentKeys, copyLineRefKeys, closeTabKeys, reopenClosedTabKeys, closeWindowKeys}},
 	{locales.MenuFind, []shortcutAction{findInFileKeys, findReplaceKeys, findInFilesKeys}},
 	{locales.MenuGo, []shortcutAction{goToLineKeys, goToSymbolKeys, goToProjectSymbolKeys, goToDefinitionKeys, findReferencesKeys, goBackKeys, goForwardKeys}},
 	{locales.MenuView, []shortcutAction{settingsKeys, toggleSidebarKeys, revealInTreeKeys, splitRightKeys, splitDownKeys, focusPaneLeftKeys, focusPaneRightKeys, focusPaneUpKeys, focusPaneDownKeys, zoomPaneKeys, equalizePanesKeys, closePaneKeys, toggleMarkdownKeys, toggleInlineDiffKeys, openInBrowserKeys, collapseAllKeys, foldAllKeys, unfoldAllKeys, zoomInKeys, zoomOutKeys, resetZoomKeys, showChangesKeys, markReviewedKeys, nextChangeKeys, previousChangeKeys}},

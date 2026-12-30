@@ -298,17 +298,27 @@ func newHoverMarkdownTheme(reading *markdown.Theme) *markdown.Theme {
 	return &theme
 }
 
-// lookFor returns the look of the chosen theme in the window's appearance,
-// built the first time it shows.
-func (a *App) lookFor(base *ui.Theme) *look {
-	cfg := a.settingsSig.Get()
-	key := lookKey{theme: cfg.Theme, accent: cfg.Accent, dark: base.Dark}
+// lookForAppearance returns the cached look for a specific theme, accent, and
+// appearance polarity without detaching MyGo's automatic appearance tracking.
+func (a *App) lookForAppearance(theme settings.Theme, accent settings.Accent, dark bool) *look {
+	key := lookKey{theme: theme, accent: accent, dark: dark}
 	made, built := a.looks[key]
 	if !built {
+		base := ui.LightTheme()
+		if dark {
+			base = ui.DarkTheme()
+		}
 		made = newLook(base, paletteFor(key.theme, key.accent, key.dark))
 		a.looks[key] = made
 	}
 	return made
+}
+
+// lookFor returns the look of the chosen theme in the window's appearance,
+// built the first time it shows.
+func (a *App) lookFor(base *ui.Theme) *look {
+	cfg := a.settingsSig.Get()
+	return a.lookForAppearance(cfg.Theme, cfg.Accent, base.Dark)
 }
 
 // currentLook returns the look for the current window theme and settings,
@@ -339,6 +349,7 @@ var (
 	iconAlert        = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`))
 	iconInfo         = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`))
 	iconClose        = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`))
+	iconPlus         = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><path d="M5 12h14"/><path d="M12 5v14"/></svg>`))
 	iconFilePlus     = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/></svg>`))
 	iconFolderPlus   = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`))
 	iconRefresh      = ui.MustParseSVG([]byte(`<svg ` + iconAttributes + `><path d="M20 7a9 9 0 1 0 1 8"/><path d="M20 2v5h-5"/></svg>`))

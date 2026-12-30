@@ -32,10 +32,12 @@ var (
 	symSplitDown    = chromeIcon{"rectangle.split.1x2", iconRows}
 	symSwap         = chromeIcon{"arrow.left.arrow.right", iconSwap}
 	symClose        = chromeIcon{"xmark", iconClose}
+	symPlus         = chromeIcon{"plus", iconPlus}
 	symOutline      = chromeIcon{"list.bullet.indent", iconOutline}
 	symBlame        = chromeIcon{"person.text.rectangle", iconBlame}
 	symHistory      = chromeIcon{"clock.arrow.circlepath", iconHistory}
 	symFilePlus     = chromeIcon{"doc.badge.plus", iconFilePlus}
+	symFileDoc      = chromeIcon{"doc.text", iconFile}
 	symFolderPlus   = chromeIcon{"folder.badge.plus", iconFolderPlus}
 	symLocate       = chromeIcon{"scope", iconLocate}
 	symRefresh      = chromeIcon{"arrow.clockwise", iconRefresh}

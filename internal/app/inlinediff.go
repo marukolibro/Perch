@@ -170,7 +170,7 @@ func buildInlineHunk(startLine int, totalNewLines int, removed []string, addedCo
 }
 
 func (a *App) hasInlineDiffChanges(d *document) bool {
-	if d == nil || d.external || d.editor == nil || d.editor.DiffBase == nil {
+	if d == nil || a.root == "" || d.outsideWorkspace() || d.untitled || d.editor == nil || d.editor.DiffBase == nil {
 		return false
 	}
 	if d.editor.DiffBase.Len() != d.editor.Buffer.Len() {
@@ -368,7 +368,7 @@ func (a *App) openChangeForPath(relPath string) {
 
 func (a *App) toggleInlineDiff() {
 	d := a.activeTextDocument()
-	if d == nil || d.external || d.editor == nil || !a.hasInlineDiffChanges(d) {
+	if d == nil || a.root == "" || d.outsideWorkspace() || d.untitled || d.editor == nil || !a.hasInlineDiffChanges(d) {
 		a.tell(toast{tone: toneInfo, title: locales.InlineDiffNoChanges()})
 		return
 	}
@@ -380,7 +380,7 @@ func (a *App) toggleInlineDiff() {
 // inlineDiffTogglePill sits quietly in the canvas topbar only when the active
 // document has changes against its review baseline.
 func (a *App) inlineDiffTogglePill(d *document) {
-	if d == nil || d.external || d.editor == nil {
+	if d == nil || a.root == "" || d.outsideWorkspace() || d.untitled || d.editor == nil {
 		return
 	}
 	showFn := func() bool {

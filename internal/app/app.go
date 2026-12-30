@@ -78,6 +78,7 @@ type App struct {
 	shortcutRevSig    *ui.Signal[uint64]
 	langRevSig        *ui.Signal[uint64]
 	updaterRevSig     *ui.Signal[uint64]
+	fileAssocRevSig   *ui.Signal[uint64]
 	pathPopoverOpen   *ui.Signal[bool]
 
 	quick   quickOpen
@@ -114,6 +115,7 @@ type App struct {
 	editorBindings []editor.Binding
 	shortcutEdit   shortcutEdit
 	languages      languagesPage
+	fileAssoc      fileAssocState
 	// languageFile is the person's configuration of language servers, empty
 	// when there is no place for one.
 	languageFile string
@@ -161,6 +163,10 @@ type App struct {
 	copyText func(string)
 	// saveDialog prompts for a destination path when saving an untitled scratchpad.
 	saveDialog func(mygo.SaveDialogOptions) (string, error)
+	// openFileDialog prompts for one or more standalone files to open.
+	openFileDialog func(mygo.OpenDialogOptions) ([]string, error)
+	// setWindowTitle updates the native window title when attached.
+	setWindowTitle func(string)
 	// openInBrowser opens a local HTML file in the system's default web browser.
 	// Tests replace it.
 	openInBrowser func(string) error
@@ -204,6 +210,7 @@ func New() *App {
 		shortcutRevSig:    ui.NewSignal(uint64(0)),
 		langRevSig:        ui.NewSignal(uint64(0)),
 		updaterRevSig:     ui.NewSignal(uint64(0)),
+		fileAssocRevSig:   ui.NewSignal(uint64(0)),
 		pathPopoverOpen:   ui.NewSignal(false),
 		active:            noDocument,
 		looks:             map[lookKey]*look{},
@@ -211,6 +218,7 @@ func New() *App {
 		trashItem:         mygo.Shell.TrashItem,
 		copyText:          mygo.Clipboard.WriteText,
 		saveDialog:        mygo.Dialog.Save,
+		openFileDialog:    mygo.Dialog.Open,
 		openInBrowser:     openFileInBrowser,
 	}
 	a.post = func(action func()) { a.window.Update(action) }
@@ -230,6 +238,7 @@ func New() *App {
 	a.definition.initSignals()
 	a.folderList.initSignals()
 	a.languages.initSignals()
+	a.fileAssoc.initSignals()
 	a.shortcutEdit.initSignals()
 	a.fileHistory.initSignals()
 	language := ""
@@ -463,6 +472,101 @@ func (a *App) openAt(relPath string, start editor.Pos, end editor.Pos) {
 	d.reveal(start, end)
 }
 
+// openStandaloneFile opens a file outside a workspace root as an editable
+// tab (or routes it into the open workspace when it sits inside a.root).
+func (a *App) openStandaloneFile(rawPath string) {
+	absPath, err := filepath.Abs(rawPath)
+	if err != nil {
+		a.tell(openFailure(rawPath, err))
+		return
+	}
+	absPath = filepath.Clean(absPath)
+	if a.root != "" {
+		if relPath, ok := insideProject(a.root, absPath); ok {
+			a.openFile(relPath)
+			return
+		}
+	}
+	a.closeOutline()
+	a.leaveGitView()
+	if a.session.restoring {
+		a.session.preserveActive = true
+	}
+	for _, d := range a.documents {
+		if !d.outsideWorkspace() || !sameFolder(d.path, absPath) {
+			continue
+		}
+		if d.external {
+			d.external = false
+			d.savedOutside = true
+			if d.editor != nil {
+				d.editor.ReadOnly = false
+			}
+		}
+		a.attachDocToFocusedPane(d)
+		a.setBrief(toast{})
+		a.bumpDocs()
+		return
+	}
+	switch imageKindOf(absPath) {
+	case imageKindRaster:
+		a.openStandaloneRasterImage(absPath)
+		return
+	case imageKindSVG:
+		a.openStandaloneSVGFile(absPath)
+		return
+	}
+	file, err := workspace.ReadExternalText(absPath)
+	if err != nil {
+		a.tell(openFailure(absPath, err))
+		return
+	}
+	d := newDocument(filepath.Dir(absPath), filepath.Base(absPath), file)
+	d.setPath(absPath)
+	d.savedOutside = true
+	d.editor.Label = absPath
+	a.attachMarkdownActions(d)
+	a.attachDefinitions(d)
+	a.attachEditorMenu(d)
+	if a.settings.MarkdownView == settings.MarkdownSource {
+		d.setMarkdownView(markdownSource)
+	}
+	a.setBrief(toast{})
+	a.documents = append(a.documents, d)
+	a.attachDocToFocusedPane(d)
+	a.bumpDocs()
+}
+
+// openStandaloneFileAtLine opens a standalone file requested from the OS or
+// Finder, dismissing transient overlays and optionally jumping to line/col.
+func (a *App) openStandaloneFileAtLine(rawPath string, line int, col int) {
+	absPath, err := filepath.Abs(rawPath)
+	if err != nil {
+		a.tell(openFailure(rawPath, err))
+		return
+	}
+	absPath = filepath.Clean(absPath)
+	a.dismissOverlaysForOpen()
+	a.openStandaloneFile(absPath)
+	d := a.activeDocument()
+	if d == nil || !sameFolder(d.path, absPath) {
+		return
+	}
+	a.chooseTab(a.active)
+	if line > 0 && d.editor != nil {
+		d.scrollPending = false
+		pos := positionForLineCol(d.editor.Buffer, line, col)
+		d.reveal(pos, pos)
+		if tab := a.focusedPane().activeTab(); tab != nil && tab.doc == d {
+			tab.markdownView = d.markdownView
+		}
+		return
+	}
+	if !d.showsPreview() && !d.showsSVGPreview() {
+		a.focusActiveEditor()
+	}
+}
+
 // openFileAtLine opens a workspace file requested from the CLI or OS,
 // dismissing transient overlays and optionally jumping to a 1-based line and
 // column.
@@ -541,10 +645,14 @@ func (a *App) save(d *document) error {
 		return err
 	}
 	if d.savedOutside {
-		if err := os.WriteFile(d.path, data, 0o644); err != nil {
+		digest, err := workspace.OverwriteExternalText(d.path, data)
+		if err != nil {
 			return err
 		}
-		d.editor.Buffer.MarkSaved()
+		d.markSaved(digest)
+		if d.isSVG() {
+			d.image.size = int64(len(data))
+		}
 		return nil
 	}
 	digest, err := workspace.WriteText(a.root, d.path, data, d.digest)
@@ -716,7 +824,7 @@ func changesTree(event mygo.FileEvent) bool {
 // edits follows the file, and one with unsaved edits shows a conflict rather
 // than losing either version.
 func (a *App) reconcile(d *document) {
-	if d.external {
+	if d.outsideWorkspace() || d.untitled {
 		return
 	}
 	if d.isRasterImage() {

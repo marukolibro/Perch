@@ -104,6 +104,9 @@ type Settings struct {
 	Shortcuts map[string]string `json:"shortcuts,omitempty"`
 	// DisabledLanguages are the IDs of the language servers turned off.
 	DisabledLanguages []string `json:"disabledLanguages,omitempty"`
+	// PreviousFileHandlers remembers each UTI's prior default app bundle ID
+	// before Perch took over, so turning an association off restores it.
+	PreviousFileHandlers map[string]string `json:"previousFileHandlers,omitempty"`
 }
 
 // Default returns the settings of a first launch.

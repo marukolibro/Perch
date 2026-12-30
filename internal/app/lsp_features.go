@@ -517,6 +517,10 @@ func (a *App) formatActiveDocument() {
 		a.tell(toast{tone: toneInfo, title: locales.FormatSaveToUseLSP()})
 		return
 	}
+	if a.root == "" {
+		a.tell(toast{tone: toneInfo, title: locales.FormatUnsupported()})
+		return
+	}
 	file := d.absolutePath(a.root)
 	registry := a.languageRegistry()
 	known, language, supported := registry.Match(file)

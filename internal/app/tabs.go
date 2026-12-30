@@ -22,11 +22,12 @@ const (
 
 // closedTab is the lightweight state kept to reopen a recently closed tab.
 type closedTab struct {
-	path     string
-	external bool
-	line     int
-	col      int
-	source   bool
+	path       string
+	external   bool
+	standalone bool
+	line       int
+	col        int
+	source     bool
 }
 
 // tabAfter returns the tab step places from active, going round the ends.
@@ -211,7 +212,7 @@ func (a *App) recordClosedTab(d *document) {
 	if d == nil || d.path == "" || d.untitled {
 		return
 	}
-	entry := closedTab{path: d.path, external: d.external}
+	entry := closedTab{path: d.path, external: d.external, standalone: d.savedOutside}
 	if d.editor != nil {
 		pos := d.editor.CursorPos()
 		entry.line, entry.col = pos.Line, pos.Col
@@ -220,7 +221,7 @@ func (a *App) recordClosedTab(d *document) {
 		entry.source = d.markdownView == markdownSource
 	}
 	tabs := slices.DeleteFunc(slices.Clone(a.closedTabs), func(item closedTab) bool {
-		return item.path == entry.path && item.external == entry.external
+		return item.path == entry.path && item.external == entry.external && item.standalone == entry.standalone
 	})
 	tabs = append(tabs, entry)
 	if len(tabs) > maxClosedTabs {
@@ -235,13 +236,21 @@ func (a *App) reopenClosedTab() {
 	for len(a.closedTabs) > 0 {
 		last := a.closedTabs[len(a.closedTabs)-1]
 		a.closedTabs = a.closedTabs[:len(a.closedTabs)-1]
-		if a.isTabOpen(last.path, last.external) {
+		if a.isTabOpen(last.path, last.external, last.standalone) {
 			continue
 		}
 		if !a.closedTabExists(last) {
 			continue
 		}
-		d := a.openPlaceDocument(last.path, last.external)
+		var d *document
+		if last.standalone {
+			a.openStandaloneFile(last.path)
+			if cur := a.activeDocument(); cur != nil && sameFolder(cur.path, last.path) {
+				d = cur
+			}
+		} else {
+			d = a.openPlaceDocument(last.path, last.external)
+		}
 		if d == nil {
 			continue
 		}
@@ -263,14 +272,14 @@ func (a *App) reopenClosedTab() {
 	}
 }
 
-func (a *App) isTabOpen(filePath string, external bool) bool {
+func (a *App) isTabOpen(filePath string, external bool, standalone bool) bool {
 	return slices.ContainsFunc(a.documents, func(d *document) bool {
-		return d.external == external && d.path == filePath
+		return d.external == external && d.savedOutside == standalone && d.path == filePath
 	})
 }
 
 func (a *App) closedTabExists(entry closedTab) bool {
-	if entry.external {
+	if entry.external || entry.standalone {
 		info, err := os.Stat(entry.path)
 		return err == nil && !info.IsDir()
 	}

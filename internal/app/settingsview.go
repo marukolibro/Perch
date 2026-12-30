@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/marukolibro/Perch/internal/fileassoc"
 	"github.com/marukolibro/Perch/internal/settings"
 	"github.com/marukolibro/Perch/locales"
 )
@@ -37,6 +38,7 @@ const (
 	settingsAppearance settingsPage = iota
 	settingsEditor
 	settingsLanguages
+	settingsFileTypes
 	settingsShortcuts
 	settingsUpdates
 )
@@ -58,13 +60,29 @@ type settingLine struct {
 }
 
 func settingsNavItems() []settingsNavItem {
-	return []settingsNavItem{
+	items := []settingsNavItem{
 		{settingsAppearance, symPalette, locales.SectionAppearance(), locales.SettingsAppearanceDesc()},
 		{settingsEditor, symCode, locales.SectionEditorReading(), locales.SettingsEditorDesc()},
 		{settingsLanguages, symBraces, locales.SettingLanguageServers(), locales.SettingsLanguagesDesc()},
-		{settingsShortcuts, symKeyboard, locales.SectionShortcuts(), locales.SettingsShortcutsDesc()},
-		{settingsUpdates, symDownload, locales.SectionUpdates(), locales.SettingsUpdatesDesc()},
 	}
+	if fileassoc.Supported() {
+		items = append(items, settingsNavItem{settingsFileTypes, symFileDoc, locales.SectionFileTypes(), locales.SettingsFileTypesDesc()})
+	}
+	items = append(items,
+		settingsNavItem{settingsShortcuts, symKeyboard, locales.SectionShortcuts(), locales.SettingsShortcutsDesc()},
+		settingsNavItem{settingsUpdates, symDownload, locales.SectionUpdates(), locales.SettingsUpdatesDesc()},
+	)
+	return items
+}
+
+func settingsNavItemFor(page settingsPage) settingsNavItem {
+	items := settingsNavItems()
+	for _, item := range items {
+		if item.page == page {
+			return item
+		}
+	}
+	return items[0]
 }
 
 // showSettings opens the settings over the window, on their first page.
@@ -90,6 +108,9 @@ func (a *App) chooseSettingsPage(page settingsPage) {
 	a.setSettingsPage(page)
 	if page == settingsLanguages && !a.languages.open {
 		a.showLanguages()
+	}
+	if page == settingsFileTypes {
+		a.refreshFileAssociations()
 	}
 	if page == settingsUpdates && !a.cliChecked {
 		a.setCLIStatus(cliInstalledPath(), true)
@@ -435,7 +456,7 @@ func (a *App) settingsUpdatesNavBadge() {
 func (a *App) settingsPageView() {
 	ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 		ui.DynamicOn(a.settingsPageSig.Get, func(page settingsPage) {
-			item := settingsNavItems()[page]
+			item := settingsNavItemFor(page)
 			ui.ScrollView().Key(item.label).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(18, settingsPagePad, settingsPagePad, settingsPagePad)).Children(func() {
 					a.settingsPageContent(page)
@@ -466,6 +487,8 @@ func (a *App) settingsPageContent(page settingsPage) {
 		a.shortcutSettingsView()
 	case settingsLanguages:
 		a.languagesContent()
+	case settingsFileTypes:
+		a.fileAssocSettingsView()
 	case settingsUpdates:
 		a.updatesSettingsView()
 	default:

@@ -201,6 +201,15 @@ func OverwriteText(root string, relPath string, data []byte) (Digest, error) {
 	return replaceFile(file, relPath, data)
 }
 
+// OverwriteExternalText atomically writes data to an absolute path outside a
+// workspace root, preserving existing permissions and symlinks.
+func OverwriteExternalText(file string, data []byte) (Digest, error) {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return Digest{}, fmt.Errorf("write %q: %w", file, err)
+	}
+	return replaceFile(file, file, data)
+}
+
 // replaceFile writes through a temporary file and a rename, so that a failed
 // write leaves the old content and readers never see half a file.
 func replaceFile(file string, relPath string, data []byte) (Digest, error) {

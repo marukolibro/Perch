@@ -32,7 +32,7 @@ func (a *App) followLineBaseline(d *document) {
 		previous.editor.Refresh()
 	}
 	r.baselineKey = wanted
-	if r.store == nil || d.editor == nil || d.external {
+	if r.store == nil || a.root == "" || d.editor == nil || d.outsideWorkspace() || d.untitled {
 		return
 	}
 	ctx, store, relPath := r.ctx, r.store, d.path

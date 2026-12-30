@@ -250,6 +250,12 @@ func (d *document) setLanguage(lang *editor.Language, manual bool) {
 	d.editor.Refresh()
 }
 
+// outsideWorkspace reports whether the document lives outside a workspace root
+// (either a read-only external definition file or an editable standalone file).
+func (d *document) outsideWorkspace() bool {
+	return d.external || d.savedOutside
+}
+
 // absolutePath returns where the document's file is on the machine.
 func (d *document) absolutePath(root string) string {
 	if d.external || d.savedOutside || filepath.IsAbs(d.path) {

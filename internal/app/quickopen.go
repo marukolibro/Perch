@@ -169,7 +169,7 @@ func (a *App) rankQuickOpen() {
 	target := search.ParseTarget(q.query)
 	if strings.TrimSpace(target.Path) == "" {
 		activePath := ""
-		if d := a.activeDocument(); d != nil && !d.external {
+		if d := a.activeDocument(); d != nil && !d.outsideWorkspace() && !d.untitled {
 			activePath = d.path
 		}
 		q.matches = recentFirstMatches(q.listing.Paths, a.recentFiles, activePath, quickOpenLimit)

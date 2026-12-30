@@ -448,7 +448,7 @@ func (a *App) sessionSnapshot() session.Session {
 	}
 	slices.Sort(s.OpenFolders)
 	for i, d := range a.documents {
-		if d.external {
+		if d.outsideWorkspace() || d.untitled {
 			continue
 		}
 		if i == a.active {

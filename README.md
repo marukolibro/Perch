@@ -134,7 +134,8 @@ On Windows and Linux, `⌘` is `Ctrl`, `⌥` is `Alt` and `⌃` is `Ctrl`.
 | Mark file reviewed | `⌘↩` |
 | Next / previous change | `⌥F5` / `⌥⇧F5` |
 | Save / close / reopen tab | `⌘S` / `⌘W` / `⇧⌘T` |
-| New window / open folder | `⇧⌘N` / `⌘O` |
+| Open file / open folder | `⌘O` / `⌥⌘O` |
+| New window | `⇧⌘N` |
 | Settings | `⌘,` |
 
 ## Language servers

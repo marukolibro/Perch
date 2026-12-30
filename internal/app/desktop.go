@@ -117,6 +117,7 @@ func (d *Desktop) collectStartupTargets(args []string, workingDir string) []laun
 	targets := parseLaunchArgs(args, workingDir)
 	for _, pending := range d.pendingPaths {
 		candidate := resolveLiteralTarget(pending, "")
+		candidate.standalone = true
 		if slices.ContainsFunc(targets, func(existing launchTarget) bool {
 			return existing.err == nil && existing.line == 0 && existing.col == 0 && sameFolder(existing.path, candidate.path)
 		}) {
@@ -171,6 +172,9 @@ func (d *Desktop) settingsChanged(next settings.Settings) {
 	appearanceChanged := next.Appearance != d.settings.Appearance
 	materialChanged := next.Material != d.settings.Material || next.Theme != d.settings.Theme
 	d.settings = next
+	if appearanceChanged {
+		applyAppearance(next.Appearance)
+	}
 	for _, a := range d.windows {
 		a.setWindowSettings(next)
 		if materialChanged {
@@ -180,9 +184,6 @@ func (d *Desktop) settingsChanged(next settings.Settings) {
 	}
 	if shortcutsChanged {
 		mygo.App.SetMenu(d.menu())
-	}
-	if appearanceChanged {
-		applyAppearance(next.Appearance)
 	}
 	if d.settingsFile == "" {
 		d.reportSettingsFailure(locales.SettingsSaveFailed(), errors.New("the settings folder is unknown"))
@@ -237,6 +238,12 @@ func (d *Desktop) openTargets(targets []launchTarget) {
 			}
 			continue
 		}
+		if target.standalone {
+			if a := d.openStandaloneFileTarget(target); a != nil {
+				lastApp = a
+			}
+			continue
+		}
 		if a := d.openFileTarget(target); a != nil {
 			lastApp = a
 		}
@@ -267,9 +274,32 @@ func (d *Desktop) openPath(from *App, target string) {
 		d.openFolderWindow(from, resolved.path)
 		return
 	}
-	if a := d.openFileTarget(resolved); a != nil {
+	if a := d.openStandaloneFileTarget(resolved); a != nil {
 		d.bringToFront(a)
 	}
+}
+
+// openStandaloneFileTarget opens a file in the matching open workspace window,
+// or as an editable standalone tab in a standalone/welcome window without
+// mounting its parent folder.
+func (d *Desktop) openStandaloneFileTarget(target launchTarget) *App {
+	if a, relPath := windowForFile(d.windows, target.path); a != nil {
+		a.openFileAtLine(relPath, target.line, target.col)
+		a.refreshWindow()
+		return a
+	}
+	var a *App
+	if idx := slices.IndexFunc(d.windows, func(w *App) bool { return w.root == "" }); idx >= 0 {
+		a = d.windows[idx]
+	} else {
+		a = d.openWindow("")
+	}
+	if a == nil {
+		return nil
+	}
+	a.openStandaloneFileAtLine(target.path, target.line, target.col)
+	a.refreshWindow()
+	return a
 }
 
 // openFileTarget opens a file target in the deepest matching open window, or
@@ -395,11 +425,11 @@ func chooseDestination(windows []*App, from *App, root string) folderDestination
 	if index >= 0 {
 		return folderDestination{existing: windows[index]}
 	}
-	if from != nil && from.root == "" {
+	if from != nil && from.root == "" && len(from.documents) == 0 {
 		return folderDestination{empty: from}
 	}
 	if from == nil {
-		if emptyIndex := slices.IndexFunc(windows, func(a *App) bool { return a.root == "" }); emptyIndex >= 0 {
+		if emptyIndex := slices.IndexFunc(windows, func(a *App) bool { return a.root == "" && len(a.documents) == 0 }); emptyIndex >= 0 {
 			return folderDestination{empty: windows[emptyIndex]}
 		}
 	}
@@ -443,7 +473,7 @@ func (d *Desktop) reportOpenFailure(from *App, err error) {
 
 // newWindow brings forward an empty window, or opens one.
 func (d *Desktop) newWindow() {
-	index := slices.IndexFunc(d.windows, func(a *App) bool { return a.root == "" })
+	index := slices.IndexFunc(d.windows, func(a *App) bool { return a.root == "" && len(a.documents) == 0 })
 	if index >= 0 {
 		d.bringToFront(d.windows[index])
 		return
@@ -546,6 +576,7 @@ func (d *Desktop) menu() *mygo.Menu {
 			d.menuItem(newUntitledKeys, (*App).newUntitledDocument),
 			d.menuItem(newWorkspaceFileKeys, (*App).newWorkspaceFile),
 			{Label: newWindowKeys.label(), Accelerator: newWindowKeys.binding(d.settings).accelerator(), Click: func(*mygo.MenuItem, *mygo.Window) { d.newWindow() }},
+			d.menuItem(openFileKeys, (*App).chooseFile),
 			d.menuItem(openFolderKeys, (*App).chooseFolder),
 			{Label: locales.MenuOpenRecent(), Submenu: d.recentMenuItems()},
 			d.menuItem(commandPaletteKeys, (*App).showCommandPalette),

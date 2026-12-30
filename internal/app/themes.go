@@ -579,20 +579,21 @@ func grainImage(strength float32, dark bool) *image.RGBA {
 // grainView lays the theme's grain over the window, where the pointer passes
 // through it.
 func (a *App) grainView() {
-	grain := a.look.grain
-	if grain == nil {
-		return
-	}
 	size := float32(grainTile)
-	ui.Box().Key("grain").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).PassThrough(true).IgnoreInput(true).AccessHidden(true).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			for y := float32(0); y < r.H; y += size {
-				for x := float32(0); x < r.W; x += size {
-					tile := ui.Rect{X: r.X + x, Y: r.Y + y, W: min(size, r.W-x), H: min(size, r.H-y)}
-					p.ImageRegion(grain, ui.Rect{W: tile.W, H: tile.H}, tile, ui.ImageOptions{})
+	ui.DynamicOn(func() *ui.Bitmap { return a.currentLook().grain }, func(grain *ui.Bitmap) {
+		if grain == nil {
+			return
+		}
+		ui.Box().Key("grain").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).PassThrough(true).IgnoreInput(true).AccessHidden(true).
+			Draw(func(p *ui.Painter, r ui.Rect) {
+				for y := float32(0); y < r.H; y += size {
+					for x := float32(0); x < r.W; x += size {
+						tile := ui.Rect{X: r.X + x, Y: r.Y + y, W: min(size, r.W-x), H: min(size, r.H-y)}
+						p.ImageRegion(grain, ui.Rect{W: tile.W, H: tile.H}, tile, ui.ImageOptions{})
+					}
 				}
-			}
-		})
+			})
+	})
 }
 
 // themePreview draws a refined mini macOS Tahoe window with glass sidebar,

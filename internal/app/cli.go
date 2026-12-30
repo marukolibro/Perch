@@ -19,6 +19,8 @@ type launchTarget struct {
 	path string
 	// isDir reports whether path is an existing directory.
 	isDir bool
+	// standalone opens a file directly without mounting its parent folder.
+	standalone bool
 	// line and col are 1-based; 0 means unspecified.
 	line int
 	col  int

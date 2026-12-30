@@ -116,7 +116,7 @@ func (a *App) attachEditorMenu(d *document) {
 		m.Item(locales.MenuCopyLineRef()).Icon(icons.copyLink).OnClick(func() {
 			a.copyLineReference()
 		})
-		if !d.external {
+		if !d.outsideWorkspace() && !d.untitled && a.root != "" {
 			m.Item(locales.MenuRevealInTree()).Icon(icons.locate).OnClick(func() {
 				a.revealInTree(d.path)
 			})

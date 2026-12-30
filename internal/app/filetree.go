@@ -281,10 +281,10 @@ func (a *App) fileTreeToolbarView() {
 	ui.Show(func() bool {
 		a.docsRevSig.Get()
 		d := a.activeDocument()
-		return d != nil && !d.external
+		return d != nil && !d.outsideWorkspace() && !d.untitled
 	}, func() {
 		a.pathBarButton(symLocate, locales.MenuRevealInTree(), neverActive, func() {
-			if d := a.activeDocument(); d != nil && !d.external {
+			if d := a.activeDocument(); d != nil && !d.outsideWorkspace() && !d.untitled {
 				a.revealInTree(d.path)
 			}
 		})
@@ -303,7 +303,7 @@ func (a *App) revealActiveFile() {
 		return
 	}
 	d := a.activeDocument()
-	if d == nil || d.external {
+	if d == nil || d.outsideWorkspace() || d.untitled {
 		return
 	}
 	a.revealInTree(d.path)
@@ -419,7 +419,7 @@ func removesDocument(target string, documentPath string) bool {
 func (a *App) unsavedTabs(target string) int {
 	count := 0
 	for _, d := range a.documents {
-		if !d.external && d.modified() && removesDocument(target, d.path) {
+		if !d.outsideWorkspace() && !d.untitled && d.modified() && removesDocument(target, d.path) {
 			count++
 		}
 	}
@@ -517,7 +517,7 @@ func (a *App) submitFileName() {
 // openDocumentAt returns the open workspace document at relPath, or nil.
 func (a *App) openDocumentAt(relPath string) *document {
 	for _, d := range a.documents {
-		if !d.external && d.path == relPath {
+		if !d.outsideWorkspace() && !d.untitled && d.path == relPath {
 			return d
 		}
 	}
@@ -528,7 +528,7 @@ func (a *App) openDocumentAt(relPath string) *document {
 // shows relPath or a file inside it.
 func (a *App) destinationOpen(oldPath string, relPath string) bool {
 	for _, d := range a.documents {
-		if d.external || removesDocument(oldPath, d.path) {
+		if d.outsideWorkspace() || d.untitled || removesDocument(oldPath, d.path) {
 			continue
 		}
 		if removesDocument(relPath, d.path) {
@@ -661,7 +661,7 @@ func (a *App) renameTarget(name string) {
 // their buffers and unsaved edits.
 func (a *App) renameDocuments(oldPath string, newPath string) {
 	for _, d := range a.documents {
-		if d.external || !removesDocument(oldPath, d.path) {
+		if d.outsideWorkspace() || d.untitled || !removesDocument(oldPath, d.path) {
 			continue
 		}
 		previous := d.path
@@ -822,7 +822,7 @@ func (a *App) trashTarget() {
 func (a *App) closeTrashedDocuments(target string) {
 	var removed []*document
 	for _, d := range a.documents {
-		if !d.external && removesDocument(target, d.path) {
+		if !d.outsideWorkspace() && !d.untitled && removesDocument(target, d.path) {
 			removed = append(removed, d)
 		}
 	}

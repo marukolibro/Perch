@@ -36,6 +36,7 @@ func (a *App) show(root string, placement windowPlacement) {
 		VibrancyTint:         vibrancyTintFor(a.settings.Theme, a.settings.Material),
 		Content:              ui.View(a.view),
 	})
+	a.setWindowTitle = a.window.SetTitle
 	a.window.OnClose(a.handleWindowClose)
 	if root != "" {
 		a.openFolder(root)
@@ -100,6 +101,34 @@ func (a *App) toggleMarkdownView() {
 		return
 	}
 	d.setMarkdownView(markdownPreview)
+}
+
+// chooseFile asks for one or more standalone files off the main thread.
+func (a *App) chooseFile() {
+	openFn := a.openFileDialog
+	if openFn == nil {
+		return
+	}
+	opts := mygo.OpenDialogOptions{
+		Parent:   a.window,
+		Title:    locales.MenuOpenFile(),
+		Multiple: true,
+	}
+	if a.root != "" {
+		opts.DefaultPath = a.root
+	}
+	go func() {
+		paths, err := openFn(opts)
+		a.post(func() {
+			if err != nil {
+				a.setNotice(toast{title: locales.FileDialogFailed(), detail: err.Error()})
+				return
+			}
+			for _, p := range paths {
+				a.openStandaloneFile(p)
+			}
+		})
+	}()
 }
 
 // chooseFolder asks for a folder off the main thread, which the dialog needs

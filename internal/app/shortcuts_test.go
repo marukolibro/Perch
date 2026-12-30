@@ -24,7 +24,7 @@ func TestEditShortcutInSettings(t *testing.T) {
 	a.showSettings()
 	tester.Frame()
 	click("Shortcuts")
-	click("Change shortcut for Open Folder")
+	click("Change shortcut for Open File")
 	click("Shift")
 	if !tester.HasText("Already used by “Go to Symbol in File”.") {
 		t.Fatalf("missing conflict: %q", tester.Texts())

@@ -251,15 +251,18 @@ func readRaster(root string, relPath string) (rasterFile, error) {
 	if !filepath.IsLocal(local) {
 		return rasterFile{}, fmt.Errorf("read image %q: %w", relPath, workspace.ErrOutsideWorkspace)
 	}
-	file := filepath.Join(root, local)
+	return readRasterFile(filepath.Join(root, local), relPath)
+}
+
+func readRasterFile(file string, displayPath string) (rasterFile, error) {
 	info, err := os.Stat(file)
 	if err != nil {
-		return rasterFile{}, fmt.Errorf("read image %q: %w", relPath, err)
+		return rasterFile{}, fmt.Errorf("read image %q: %w", displayPath, err)
 	}
 	if info.Size() > maxImageFileBytes {
-		return rasterFile{}, &imageTooLargeError{Path: relPath, Size: info.Size(), Limit: maxImageFileBytes}
+		return rasterFile{}, &imageTooLargeError{Path: displayPath, Size: info.Size(), Limit: maxImageFileBytes}
 	}
-	data, err := readImageBytes(file, relPath)
+	data, err := readImageBytes(file, displayPath)
 	if err != nil {
 		return rasterFile{}, err
 	}
@@ -267,14 +270,14 @@ func readRaster(root string, relPath string) (rasterFile, error) {
 	// register it for DecodeConfig too.
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return rasterFile{}, fmt.Errorf("read image %q: %w", relPath, err)
+		return rasterFile{}, fmt.Errorf("read image %q: %w", displayPath, err)
 	}
 	if config.Width <= 0 || config.Height <= 0 {
-		return rasterFile{}, fmt.Errorf("read image %q: it has no pixels", relPath)
+		return rasterFile{}, fmt.Errorf("read image %q: it has no pixels", displayPath)
 	}
 	if pixels := int64(config.Width) * int64(config.Height); pixels > maxImagePixels {
 		return rasterFile{}, &imageTooManyPixelsError{
-			Path:   relPath,
+			Path:   displayPath,
 			Width:  config.Width,
 			Height: config.Height,
 			Limit:  maxImagePixels,
@@ -349,6 +352,46 @@ func (a *App) newRasterDocument(relPath string, file rasterFile) *document {
 			stamp:  file.stamp,
 		},
 	}
+}
+
+// openStandaloneRasterImage opens an image outside the workspace as a standalone tab.
+func (a *App) openStandaloneRasterImage(absPath string) {
+	file, err := readRasterFile(absPath, absPath)
+	if err != nil {
+		a.tell(imageFailure(absPath, err))
+		return
+	}
+	d := a.newRasterDocument(absPath, file)
+	d.savedOutside = true
+	a.setBrief(toast{})
+	a.documents = append(a.documents, d)
+	a.attachDocToFocusedPane(d)
+	a.startImageDecode(d, file)
+	a.bumpDocs()
+}
+
+// openStandaloneSVGFile opens an editable SVG file outside the workspace.
+func (a *App) openStandaloneSVGFile(absPath string) {
+	file, err := workspace.ReadExternalText(absPath)
+	if err != nil {
+		a.tell(openFailure(absPath, err))
+		return
+	}
+	d := newDocument(filepath.Dir(absPath), filepath.Base(absPath), file)
+	d.setPath(absPath)
+	d.savedOutside = true
+	d.editor.Label = absPath
+	d.image = &imageView{kind: imageKindSVG, size: int64(len(file.Text))}
+	d.watchSVGBuffer()
+	if _, err := d.svgPicture(); err != nil {
+		d.setMarkdownView(markdownSource)
+	}
+	a.attachDefinitions(d)
+	a.attachEditorMenu(d)
+	a.setBrief(toast{})
+	a.documents = append(a.documents, d)
+	a.attachDocToFocusedPane(d)
+	a.bumpDocs()
 }
 
 // openSVGFile opens an SVG on its preview, or on its source when it cannot be
