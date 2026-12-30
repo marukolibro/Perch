@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Fixed Dark Mode freezing in Light appearance after mount by registering Perch's light and dark theme pairs via `Context.SetThemes` (restoring automatic macOS system appearance and in-app Light/Dark/System switching), made paper grain reactive across theme and appearance changes, and applied appearance updates before refreshing windows.
+- Added direct single-file opening (`⌘O` Open File…, `⌘⌥O` Open Folder…, Welcome screen button, Command Palette, drag-and-drop onto Welcome and Main windows, and standalone opening for macOS Finder double-click / Open With outside open workspaces) with atomic saves, `⌘⇧T` reopen, image/SVG support, and proper traffic-light clearance when the sidebar is hidden.
+- Added macOS default file associations (**Settings → File Types**) via pure-Go Launch Services integration (`internal/fileassoc`), expanded `CFBundleDocumentTypes` for Markdown, Go, YAML, JSON, TOML, TypeScript, Python, Rust, Shell, SQL, HTML/CSS, and more, plus custom extension support and automatic restoration of prior default handlers when toggled off.
+- Replaced the tab bar's raw-text `+` button with a geometrically centered native SF Symbol (`plus` / Lucide SVG fallback) at unified `28px` control height with its `⌘N` shortcut tooltip.
+
 ## 0.3.0
 
 - Migrated the entire UI to MyGo 1.0 retained signal architecture and shipped the **Tahoe Editorial** Liquid Glass redesign: full-height translucent sidebar, compact `42px` horizontal pill tab bar, `30px` breadcrumb bar, frosted bottom-right Micro-HUD, and spring motion tokens.
