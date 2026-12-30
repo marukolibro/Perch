@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- Migrated the entire UI to MyGo 1.0 retained signal architecture and shipped the **Tahoe Editorial** Liquid Glass redesign: full-height translucent sidebar, compact `42px` horizontal pill tab bar, `30px` breadcrumb bar, frosted bottom-right Micro-HUD, and spring motion tokens.
+- Redesigned Preferences as a top-centered native macOS icon-toolbar window and introduced 6 dual-mode themes (**Alabaster**, **Editorial**, **Nordic**, **Rosé**, **Matcha**, **Noir**) with live theme previews and accent color swatches (legacy `perch`/`paper`/`warm` settings migrate automatically).
+- Added built-in zero-dependency Go (`go/format`) and JSON formatting, LSP `textDocument/formatting` (`⌘⇧I`, single-step undo), and a redesigned managed Language Servers center grouped into Built-in, Ready, Recommended one-click install, and collapsible More Languages.
+- Added smart `⌘N` Untitled Scratchpad (works with or without an open folder, inline language bar, paste auto-detection, clickable Micro-HUD language switcher, smart filename extension on save) plus `⌘⌥N` inline file-tree create and rename.
+- Added Inline Diff Lens (`⌘⌥D`), unified `⌘K` Command Palette (`@`/`#`/`:`/`>` prefixes), optional code minimap, bracket pair colors, and smooth caret.
+- Included community contributions: Open in Browser for HTML files (`#6`), tab context menu close-all crash fix (`#7`), and expanded tool `PATH` for Git commands with ref-resilient Git metadata fallback when clean filters are missing (`#8`).
+- Introduced the new **Obsidian Silver Titanium** optical bar prism app icon (`resources/icon.png` and embedded Retina `internal/app/assets/icon-128.png`).
+
 ## 0.2.3
 
 - Replaced the legacy external update dialog with a native inline software update experience inside **Settings → Updates** (live status card, Markdown release notes, download progress bar, one-click restart to update, automatic check/download preferences, and a built-in `perch` CLI PATH toggle).
