@@ -681,5 +681,8 @@
   "searchLanguagesPlaceholder": "Search languages…",
   "formatSaveToUseLSP": "Save this file first to format with a language server",
   "hintNewScratchpad": "New blank scratchpad",
-  "newScratchpadButton": "New Scratchpad"
+  "newScratchpadButton": "New Scratchpad",
+  "openInBrowser": "Open in Browser",
+  "openInBrowserShort": "Browser",
+  "browserOpenFailed": "Could not open {name} in browser"
 }

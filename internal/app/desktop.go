@@ -594,6 +594,7 @@ func (d *Desktop) menu() *mygo.Menu {
 			mygo.Separator(),
 			d.menuItem(toggleMarkdownKeys, (*App).toggleMarkdownView),
 			d.menuItem(toggleInlineDiffKeys, (*App).toggleInlineDiff),
+			d.menuItem(openInBrowserKeys, (*App).openActiveInBrowser),
 			d.menuItem(collapseAllKeys, (*App).collapseFileTree),
 			mygo.Separator(),
 			d.menuItem(foldAllKeys, func(a *App) { a.runEditorCommand(editor.FoldAll) }),

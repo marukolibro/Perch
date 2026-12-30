@@ -144,19 +144,20 @@ func (a *App) stageAreaView() {
 		a.history.revSig.Get()
 		a.history.selectedSig.Get()
 		treeRev := a.panes.treeRev.Get()
-		d := a.activeDocument()
-		if d != nil && d.markdownViewSig != nil {
-			d.markdownViewSig.Get()
-		}
 		k := stageLayoutKey{
 			change:  a.showsChange(),
 			commit:  a.showsCommit(),
 			split:   a.panes.isSplit(),
 			treeRev: treeRev,
 		}
-		if d != nil {
-			k.activePath = d.path
-			k.mdSplit = d.showsMarkdownSplit()
+		if !k.change && !k.commit && !k.split {
+			if d := a.activeDocument(); d != nil {
+				if d.markdownViewSig != nil {
+					d.markdownViewSig.Get()
+				}
+				k.activePath = d.path
+				k.mdSplit = d.showsMarkdownSplit()
+			}
 		}
 		return k
 	}
@@ -679,6 +680,11 @@ func (a *App) tabMenu(m *ui.Menu, leaf *paneNode, d *document, index int) {
 		m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
 			a.copyText(d.path)
 		})
+		if d.isHTML() {
+			m.Item(locales.OpenInBrowser()).Icon(icons.browser).OnClick(func() {
+				a.openDocumentInBrowser(d)
+			})
+		}
 		return
 	}
 	m.Item(locales.FileMenuCopyPath()).Icon(icons.copyPath).OnClick(func() {
@@ -690,6 +696,11 @@ func (a *App) tabMenu(m *ui.Menu, leaf *paneNode, d *document, index int) {
 	m.Item(locales.MenuRevealInTree()).Icon(icons.locate).OnClick(func() {
 		a.revealInTree(d.path)
 	})
+	if d.isHTML() {
+		m.Item(locales.OpenInBrowser()).Icon(icons.browser).OnClick(func() {
+			a.openDocumentInBrowser(d)
+		})
+	}
 }
 
 // paneBodyView shows what a pane's shown tab holds. The pane with the keyboard
@@ -774,6 +785,10 @@ func (a *App) otherPathBarView(tab *paneTab) {
 		})
 		if d.isMarkdown() || d.isSVG() {
 			a.otherPaneModeSwitch(tab)
+		} else if d.isHTML() {
+			a.pathBarButton(symBrowser, locales.OpenInBrowser(), func() bool { return false }, func() {
+				a.openDocumentInBrowser(d)
+			})
 		}
 	})
 }

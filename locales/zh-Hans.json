@@ -520,5 +520,8 @@
   "searchLanguagesPlaceholder": "搜索语言…",
   "formatSaveToUseLSP": "保存文件后即可调用语言服务格式化",
   "hintNewScratchpad": "新建空白草稿",
-  "newScratchpadButton": "新建空白草稿"
+  "newScratchpadButton": "新建空白草稿",
+  "openInBrowser": "在浏览器中打开",
+  "openInBrowserShort": "浏览器",
+  "browserOpenFailed": "无法在浏览器中打开 {name}"
 }

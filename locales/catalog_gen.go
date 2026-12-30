@@ -6285,3 +6285,39 @@ func NewScratchpadButton() string {
 func (msgs Messages) NewScratchpadButton() string {
 	return Catalog.Format(msgs.locale, "newScratchpadButton", nil)
 }
+
+// OpenInBrowser says "Open in Browser"
+// in the language the app shows.
+func OpenInBrowser() string {
+	return Catalog.Say("openInBrowser", nil)
+}
+
+// OpenInBrowser says "Open in Browser"
+// in the language of msgs.
+func (msgs Messages) OpenInBrowser() string {
+	return Catalog.Format(msgs.locale, "openInBrowser", nil)
+}
+
+// OpenInBrowserShort says "Browser"
+// in the language the app shows.
+func OpenInBrowserShort() string {
+	return Catalog.Say("openInBrowserShort", nil)
+}
+
+// OpenInBrowserShort says "Browser"
+// in the language of msgs.
+func (msgs Messages) OpenInBrowserShort() string {
+	return Catalog.Format(msgs.locale, "openInBrowserShort", nil)
+}
+
+// BrowserOpenFailed says "Could not open {name} in browser"
+// in the language the app shows.
+func BrowserOpenFailed(name string) string {
+	return Catalog.Say("browserOpenFailed", map[string]any{"name": name})
+}
+
+// BrowserOpenFailed says "Could not open {name} in browser"
+// in the language of msgs.
+func (msgs Messages) BrowserOpenFailed(name string) string {
+	return Catalog.Format(msgs.locale, "browserOpenFailed", map[string]any{"name": name})
+}

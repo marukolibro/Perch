@@ -46,6 +46,39 @@ func ReadHead(ctx context.Context, root string) (Head, error) {
 	return parseStatus(string(output)), nil
 }
 
+// ReadHeadRef reads branch, commit, upstream, and ahead/behind metadata using
+// ref-only Git commands that do not invoke worktree clean filters.
+func ReadHeadRef(ctx context.Context, root string) (Head, error) {
+	if _, err := git(ctx, root, readOnlyEnv, "rev-parse", "--is-inside-work-tree"); err != nil {
+		return Head{}, fmt.Errorf("read HEAD of %q: %w", root, err)
+	}
+	var head Head
+	if out, err := git(ctx, root, readOnlyEnv, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+		head.Branch = strings.TrimSpace(string(out))
+	} else if ctx.Err() != nil {
+		return Head{}, ctx.Err()
+	}
+	if out, err := git(ctx, root, readOnlyEnv, "rev-parse", "--verify", "--quiet", "--short=7", "HEAD"); err == nil {
+		head.Commit = strings.TrimSpace(string(out))
+	} else if ctx.Err() != nil {
+		return Head{}, ctx.Err()
+	}
+	if out, err := git(ctx, root, readOnlyEnv, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"); err == nil {
+		head.Upstream = strings.TrimSpace(string(out))
+		if ab, err := git(ctx, root, readOnlyEnv, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"); err == nil {
+			if fields := strings.Fields(string(ab)); len(fields) == 2 {
+				head.Ahead, _ = strconv.Atoi(fields[0])
+				head.Behind, _ = strconv.Atoi(fields[1])
+			}
+		} else if ctx.Err() != nil {
+			return Head{}, ctx.Err()
+		}
+	} else if ctx.Err() != nil {
+		return Head{}, ctx.Err()
+	}
+	return head, nil
+}
+
 // parseStatus reads the output of git status --porcelain=v2 --branch -z, where
 // a rename's record is followed by its old path.
 func parseStatus(output string) Head {

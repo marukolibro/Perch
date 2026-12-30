@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"strings"
 
@@ -31,7 +30,7 @@ func InstallServer(ctx context.Context, server Server) error {
 		args = []string{"-c", server.Install}
 	}
 	cmd := proc.CommandContext(ctx, cmdName, args...)
-	cmd.Env = append(os.Environ(), "PATH="+toolPath())
+	cmd.Env = proc.Env()
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		detail := lastNonEmptyLine(string(output))

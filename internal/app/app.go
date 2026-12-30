@@ -161,6 +161,9 @@ type App struct {
 	copyText func(string)
 	// saveDialog prompts for a destination path when saving an untitled scratchpad.
 	saveDialog func(mygo.SaveDialogOptions) (string, error)
+	// openInBrowser opens a local HTML file in the system's default web browser.
+	// Tests replace it.
+	openInBrowser func(string) error
 	// post runs a function on the main thread and redraws.
 	post func(func())
 	// after runs a function on the main thread once a delay has passed.
@@ -208,6 +211,7 @@ func New() *App {
 		trashItem:         mygo.Shell.TrashItem,
 		copyText:          mygo.Clipboard.WriteText,
 		saveDialog:        mygo.Dialog.Save,
+		openInBrowser:     openFileInBrowser,
 	}
 	a.post = func(action func()) { a.window.Update(action) }
 	a.after = func(time.Duration, func()) {}

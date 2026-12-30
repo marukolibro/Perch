@@ -942,6 +942,8 @@ func (a *App) stageRightControls() {
 				return "md:" + d.path
 			case d.isSVG():
 				return "svg:" + d.path
+			case d.isHTML():
+				return "html:" + d.path
 			default:
 				return ""
 			}
@@ -950,10 +952,13 @@ func (a *App) stageRightControls() {
 			if d == nil || kind == "" {
 				return
 			}
-			if d.isMarkdown() {
+			switch {
+			case d.isMarkdown():
 				a.markdownModeCapsule(d)
-			} else if d.isSVG() {
+			case d.isSVG():
 				a.svgModeCapsule(d)
+			case d.isHTML():
+				a.htmlBrowserCapsule(d)
 			}
 		})
 		a.splitButtonsView()
@@ -975,6 +980,38 @@ func (a *App) svgModeCapsule(d *document) {
 	a.modePillSwitcher(d.markdownViewSig, d.setMarkdownView, []modeOption{
 		{value: markdownPreview, label: locales.MarkdownPreview()},
 		{value: markdownSource, label: locales.MarkdownSource()},
+	})
+}
+
+func (a *App) htmlBrowserCapsule(d *document) {
+	label := locales.OpenInBrowser()
+	tip := label
+	if key := openInBrowserKeys.binding(a.settings).label(); key != "" {
+		tip = label + "  " + key
+	}
+	hovered := ui.NewSignal(false)
+	tintFn := func() s.Color {
+		if hovered.Get() {
+			return a.currentPalette().text
+		}
+		return a.vibrancyInk(false)
+	}
+	btn := ui.ButtonBase().Style(
+		s.Height(chromeControlHeight),
+		s.Padding(0, 11),
+		s.Gap(5),
+		s.Radius(radiusPill),
+		s.NoShrink(true),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Background(s.Transparent),
+		ui.Animate(motionMicro),
+		s.Dynamic(func() s.Attr { return a.glassWellAttr(hovered.Get()) }),
+	).Role(ui.RoleButton).Label(label).Tooltip(tip).
+		OnHover(hovered.Set).OnClick(func() { a.openDocumentInBrowser(d) })
+	btn.Children(func() {
+		chromeIconBound(symBrowser, 13, tintFn)
+		ui.Text(locales.OpenInBrowserShort()).Style(s.FontSize(smallFontSize), s.FontWeight(500), s.TextColor(tintFn))
 	})
 }
 
