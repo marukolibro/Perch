@@ -108,6 +108,11 @@ func (a *App) attachEditorMenu(d *document) {
 	d.editor.ContextMenu = func(m *ui.Menu) {
 		icons := menuIcons()
 		m.Separator()
+		if !d.external && !d.editor.ReadOnly && !d.isMarkdown() && !d.showsSVGPreview() {
+			m.Item(locales.MenuFormatDocument()).Icon(icons.locate).OnClick(func() {
+				a.formatActiveDocument()
+			})
+		}
 		m.Item(locales.MenuCopyLineRef()).Icon(icons.copyLink).OnClick(func() {
 			a.copyLineReference()
 		})

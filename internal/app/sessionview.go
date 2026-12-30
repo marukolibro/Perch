@@ -420,7 +420,7 @@ func (a *App) sessionFingerprint() uint64 {
 		mix(maphash.Comparable(sessionHashSeed, recent))
 	}
 	for _, d := range a.documents {
-		if d.external {
+		if d.external || d.untitled || d.savedOutside {
 			continue
 		}
 		mix(maphash.String(sessionHashSeed, d.path))

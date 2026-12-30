@@ -28,6 +28,7 @@ func (a *App) followLineBaseline(d *document) {
 	}
 	if previous := r.baselineKey.document; previous != nil && previous != d && previous.editor != nil {
 		previous.editor.DiffBase = nil
+		previous.editor.SetBlocks(nil)
 		previous.editor.Refresh()
 	}
 	r.baselineKey = wanted
@@ -52,9 +53,13 @@ func (a *App) lineBaselineRead(key lineBaselineKey, baseline review.Baseline, er
 	}
 	if !baseline.Known {
 		key.document.editor.DiffBase = nil
+		key.document.editor.SetBlocks(nil)
+		key.document.bumpDiffBase()
 		key.document.editor.Refresh()
 		return
 	}
 	key.document.editor.DiffBase = editor.NewBuffer(baseline.Text)
+	key.document.bumpDiffBase()
+	a.syncInlineDiffBlocks(key.document)
 	key.document.editor.Refresh()
 }

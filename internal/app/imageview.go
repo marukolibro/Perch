@@ -338,6 +338,9 @@ func (a *App) newRasterDocument(relPath string, file rasterFile) *document {
 		blameRevSig:      ui.NewSignal(uint64(0)),
 		imageRevSig:      ui.NewSignal(uint64(0)),
 		diagSig:          ui.NewSignal([2]int{}),
+		inlineDiffSig:    ui.NewSignal(false),
+		diffBaseSig:      ui.NewSignal[uint64](0),
+		langSig:          ui.NewSignal(""),
 		image: &imageView{
 			kind:   imageKindRaster,
 			width:  file.width,

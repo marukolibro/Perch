@@ -15,16 +15,14 @@ import (
 )
 
 const (
-	settingsMaxWidth   float32 = 840
-	settingsMaxHeight  float32 = 576
-	settingsWidthPart  float32 = 92
+	settingsMaxWidth   float32 = 712
+	settingsMaxHeight  float32 = 648
+	settingsWidthPart  float32 = 86
 	settingsHeightPart float32 = 90
-	settingsRailWidth  float32 = 204
-	settingsRowHeight  float32 = 54
-	settingsNavHeight  float32 = 34
+	settingsRowHeight  float32 = 50
 	settingsPagePad    float32 = 24
-	themeTileWidth     float32 = 176
-	themeTileHeight    float32 = 104
+	themeTileWidth     float32 = 214
+	themeTileHeight    float32 = 100
 
 	languageSystem  = ""
 	languageEnglish = "en"
@@ -179,6 +177,9 @@ func (a *App) applyEditorSettings(state *editor.State) {
 	state.Font = a.codeFont()
 	state.TabSize = a.settings.TabSize
 	state.SoftWrap = a.settings.WordWrap
+	state.SmoothCaret = a.settings.SmoothCaret
+	state.BracketColors = a.settings.BracketColors
+	state.KeepFoldMarkers = false
 }
 
 // applyDiffSettings gives a change's diff the current settings.
@@ -187,42 +188,25 @@ func (a *App) applyDiffSettings(diff *editor.DiffState) {
 	diff.Font = a.codeFont()
 	diff.TabSize = a.settings.TabSize
 	diff.Wrap = a.settings.WordWrap
+	diff.BracketColors = a.settings.BracketColors
 	diff.Layout = editor.DiffUnified
 	if a.settings.DiffLayout == settings.DiffSplit {
 		diff.Layout = editor.DiffSplit
 	}
 }
 
-// settingsShellBackground returns the calm, uniform outer frame surface of the
-// Settings sheet so background editor/sidebar seams never bleed through the
-// navigation rail.
+// settingsShellBackground returns the single calm outer canvas surface of the
+// native macOS Preferences window (no box-in-box nesting).
 func (a *App) settingsShellBackground() s.Color {
 	colors := a.currentPalette()
 	if a.currentLook().theme.Dark {
 		return colors.sidebar
 	}
-	if a.settingsSig.Get().Theme == settings.ThemePerch {
-		return s.Hex("#e9eff7")
-	}
-	return colors.sidebar
-}
-
-// settingsStageBackground returns the lifted inner canvas of the floating
-// Settings island so both the rail and the elevated preference cards read with
-// three clean tonal steps.
-func (a *App) settingsStageBackground() s.Color {
-	colors := a.currentPalette()
-	if a.currentLook().theme.Dark {
-		return colors.background
-	}
-	if a.settingsSig.Get().Theme == settings.ThemePerch {
-		return s.Hex("#f5f8fc")
-	}
 	return colors.elevated
 }
 
-// settingsCardBackground returns the elevated surface of preference cards
-// floating on top of the Settings stage canvas.
+// settingsCardBackground returns the flat elevated surface of grouped
+// preference cards directly on the Settings sheet.
 func (a *App) settingsCardBackground() s.Color {
 	colors := a.currentPalette()
 	if a.currentLook().theme.Dark {
@@ -261,6 +245,7 @@ func (a *App) settingsView() {
 			s.MaxHeight(settingsMaxHeight),
 			s.Radius(radiusDialog),
 			s.Overflow(s.Clip),
+			panelMotionAttrs(),
 			s.Background(a.settingsShellBackground),
 			s.BorderWidth(1),
 			s.BorderColor(func() s.Color {
@@ -276,81 +261,119 @@ func (a *App) settingsView() {
 				return s.BoxShadow{X: 0, Y: 22, Blur: 60, Spread: 0, Color: s.RGBA(14, 24, 44, 0.22)}
 			}),
 		)
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			a.settingsRailView()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.settingsToolbarView()
 			a.settingsPageView()
 		})
 	})
 }
 
-// settingsRailView lists the pages of Settings on a clean uniform rail with a
-// single vertical optical axis from title through icons to the Perch footer.
-func (a *App) settingsRailView() {
-	ui.Column().Style(s.Width(settingsRailWidth), s.NoShrink(true), s.Height(s.Fill), s.Gap(2), s.Padding(18, 12, 14, 14)).Children(func() {
-		ui.Text(locales.SettingsTitle()).Style(
-			s.FontSize(13),
-			s.FontWeight(600),
-			s.TextColor(func() s.Color { return a.currentPalette().muted }),
-			s.Padding(2, 10, 12, 10),
-		)
-		for _, item := range settingsNavItems() {
-			a.settingsNavRow(item)
-		}
-		ui.Spacer()
-		a.settingsRailFooter()
+// settingsToolbarView renders the native macOS Preferences top-centered icon
+// toolbar with a crisp hairline divider and zero hover-stuck backgrounds.
+func (a *App) settingsToolbarView() {
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Padding(10, 16, 8, 16),
+		s.Gap(4),
+		s.Align(s.Center),
+		s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.85) }),
+		s.BorderWidth(0, 0, 1, 0),
+		s.Background(func() s.Color {
+			if a.currentLook().theme.Dark {
+				return a.currentPalette().elevated.Alpha(0.55)
+			}
+			return a.currentPalette().background.Alpha(0.65)
+		}),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(26), s.NoShrink(true))
+			ui.Spacer()
+			ui.Text(locales.SettingsTitle()).Style(
+				s.FontSize(13),
+				s.FontWeight(600),
+				s.TextColor(func() s.Color { return a.currentPalette().text }),
+			)
+			ui.Spacer()
+			closeHovered := ui.NewSignal(false)
+			ui.ButtonBase().Role(ui.RoleButton).Label(locales.CloseSettings()).
+				Style(
+					s.Width(26),
+					s.Height(26),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.Radius(radiusPill),
+					s.NoShrink(true),
+					ui.Animate(motionMicro),
+					s.Background(func() s.Color {
+						if closeHovered.Get() {
+							return a.currentPalette().glassSelected
+						}
+						return a.currentPalette().glassHover
+					}),
+				).
+				OnHover(closeHovered.Set).
+				OnClick(func() { a.setSettingsOpen(false) }).
+				Children(func() {
+					chromeIconBound(symClose, 10.5, func() s.Color {
+						if closeHovered.Get() {
+							return a.currentPalette().text
+						}
+						return a.currentPalette().muted
+					})
+				})
+		})
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			for _, item := range settingsNavItems() {
+				a.settingsToolbarTab(item)
+			}
+		})
 	})
 }
 
-func (a *App) settingsNavRow(item settingsNavItem) {
+func (a *App) settingsToolbarTab(item settingsNavItem) {
+	hovered := ui.NewSignal(false)
 	chosenFn := func() bool { return a.settingsPageSig.Get() == item.page }
-	ui.Row().Key(item.label).Label(item.label).Style(
-		s.Width(s.Fill),
-		s.Height(settingsNavHeight),
-		s.Gap(10),
-		s.Padding(0, 10),
+	btn := ui.ButtonBase().Key(item.label).Role(ui.RoleButton).Label(item.label).Style(
+		s.Direction(s.Vertical),
+		s.MinWidth(76),
+		s.Height(50),
+		s.Padding(0, 12),
+		s.Gap(4),
 		s.Align(s.Center),
-		s.Radius(9),
-		s.Dynamic(func() s.Attr {
-			if !chosenFn() {
-				return s.Of()
+		s.Justify(s.Center),
+		s.Radius(10),
+		ui.Animate(motionMicro),
+		s.Background(func() s.Color {
+			switch {
+			case chosenFn():
+				return a.currentPalette().glassSelected
+			case hovered.Get():
+				return a.currentPalette().glassHover
+			default:
+				return s.Transparent
 			}
-			if a.currentLook().theme.Dark {
-				return s.Of(
-					s.Background(s.RGBA(255, 255, 255, 0.10)),
-					s.BorderWidth(1),
-					s.BorderColor(s.RGBA(208, 226, 255, 0.12)),
-				)
-			}
-			colors := a.currentPalette()
-			return s.Of(
-				s.Background(colors.background),
-				s.BorderWidth(1),
-				s.BorderColor(colors.border.Alpha(0.75)),
-				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(14, 24, 44, 0.06)}),
-			)
 		}),
-		hoverBg(func() s.Color {
-			if chosenFn() {
-				if a.currentLook().theme.Dark {
-					return s.RGBA(255, 255, 255, 0.10)
-				}
-				return a.currentPalette().background
-			}
-			return a.sidebarPillFill(true)
-		}),
-	).OnClick(func() {
+	).OnHover(hovered.Set).OnClick(func() {
 		a.chooseSettingsPage(item.page)
-	}).Children(func() {
-		ui.Box().Style(s.Width(18), s.Height(18), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-			chromeIconBound(item.icon, 14.5, func() s.Color {
+	})
+	btn.Children(func() {
+		ui.Box().Style(s.Width(22), s.Height(20), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			chromeIconBound(item.icon, 16, func() s.Color {
 				if chosenFn() {
 					return a.activeAccent()
 				}
+				if hovered.Get() {
+					return a.currentPalette().text
+				}
 				return a.currentPalette().muted
 			})
+			if item.page == settingsUpdates {
+				a.settingsUpdatesNavBadge()
+			}
 		})
 		ui.Text(item.label).Style(
-			s.FontSize(13),
+			s.FontSize(11.5),
 			s.FontWeight(func() s.Weight {
 				if chosenFn() {
 					return 600
@@ -358,18 +381,16 @@ func (a *App) settingsNavRow(item settingsNavItem) {
 				return 500
 			}),
 			s.TextColor(func() s.Color {
-				colors := a.currentPalette()
 				if chosenFn() {
-					return colors.text
+					return a.activeAccent()
 				}
-				return colors.text.Alpha(0.82)
+				if hovered.Get() {
+					return a.currentPalette().text
+				}
+				return a.currentPalette().muted
 			}),
 			s.MaxLines(1),
 		)
-
-		if item.page == settingsUpdates {
-			a.settingsUpdatesNavBadge()
-		}
 	})
 }
 
@@ -387,12 +408,13 @@ func (a *App) settingsUpdatesNavBadge() {
 			return false
 		}
 	}, func() {
-		ui.Spacer()
 		ui.Box().Style(
-			s.Width(7),
-			s.Height(7),
-			s.Radius(3.5),
-			s.NoShrink(true),
+			s.Position(s.Absolute),
+			s.Top(0),
+			s.Right(-1),
+			s.Width(6.5),
+			s.Height(6.5),
+			s.Radius(3.25),
 			s.Background(func() s.Color {
 				a.updater.initSignals()
 				a.updater.revSig.Get()
@@ -404,115 +426,23 @@ func (a *App) settingsUpdatesNavBadge() {
 				}
 				return a.activeAccent()
 			}),
-		)
+		).IgnoreInput(true).AccessHidden(true)
 	})
 }
 
-func (a *App) settingsRailFooter() {
-	ui.Column().Style(
-		s.Width(s.Fill),
-		s.Padding(12, 10, 2, 10),
-		s.Gap(0),
-		s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.70) }),
-		s.BorderWidth(1, 0, 0, 0),
-	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
-			appIconView(20)
-			ui.Text("Perch").Style(
-				s.FontSize(12.5),
-				s.FontWeight(600),
-				s.TextColor(func() s.Color { return a.currentPalette().text }),
-			)
-			ui.Spacer()
-			ui.Text(a.appVersionShort()).Style(
-				s.Font("monospace"),
-				s.FontSize(11),
-				s.TextColor(func() s.Color { return a.currentPalette().muted }),
-			)
-		})
-	})
-}
-
-// settingsPageView floats the active preference stage as a rounded inner
-// island inside the Liquid Glass Settings sheet, echoing Perch's main stage.
+// settingsPageView renders the active preference page directly on the clean
+// sheet with a soft top scroll edge — no redundant inner island container.
 func (a *App) settingsPageView() {
-	ui.Box().Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.Padding(8, 8, 8, 0)).Children(func() {
-		island := ui.Column().Style(
-			s.Width(s.Fill),
-			s.Height(s.Fill),
-			s.Radius(radiusCard),
-			s.Background(a.settingsStageBackground),
-			s.BorderWidth(1),
-			s.BorderColor(func() s.Color { return a.currentPalette().chromeBorder }),
-			s.Overflow(s.Clip),
-			s.Dynamic(func() s.Attr {
-				if a.usesGlassChrome() && !a.currentLook().theme.Dark {
-					return s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: 12, Spread: 0, Color: s.RGBA(15, 23, 42, 0.06)})
-				}
-				return s.Of()
-			}),
-		)
-		island.Children(func() {
-			ui.DynamicOn(a.settingsPageSig.Get, func(page settingsPage) {
-				item := settingsNavItems()[page]
-				a.settingsPageHeader(item)
-				ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
-					ui.ScrollView().Key(item.label).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(14, settingsPagePad, settingsPagePad, settingsPagePad)).Children(func() {
-							a.settingsPageContent(page)
-						})
-					})
-					a.scrollEdgeTop(14)
+	ui.Box().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+		ui.DynamicOn(a.settingsPageSig.Get, func(page settingsPage) {
+			item := settingsNavItems()[page]
+			ui.ScrollView().Key(item.label).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(16), s.Padding(18, settingsPagePad, settingsPagePad, settingsPagePad)).Children(func() {
+					a.settingsPageContent(page)
 				})
 			})
+			a.scrollEdgeTop(12)
 		})
-	})
-}
-
-func (a *App) settingsPageHeader(item settingsNavItem) {
-	ui.Row().Style(
-		s.Width(s.Fill),
-		s.Height(66),
-		s.NoShrink(true),
-		s.Padding(0, 18, 0, settingsPagePad),
-		s.Align(s.Center),
-		s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.75) }),
-		s.BorderWidth(0, 0, 1, 0),
-	).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(item.label).Style(s.FontSize(17), s.FontWeight(600), s.LetterSpacing(-0.2))
-			if item.description != "" {
-				ui.Text(item.description).Style(
-					s.FontSize(smallFontSize-0.5),
-					s.TextColor(func() s.Color { return a.currentPalette().muted }),
-					s.MaxLines(1),
-				)
-			}
-		})
-		ui.ButtonBase().Role(ui.RoleButton).Label(locales.CloseSettings()).
-			Style(
-				s.Width(28),
-				s.Height(28),
-				s.Align(s.Center),
-				s.Justify(s.Center),
-				s.Radius(radiusPill),
-				s.NoShrink(true),
-				s.Background(func() s.Color { return a.sidebarPillFill(false) }),
-				s.BorderWidth(1),
-				s.BorderColor(func() s.Color { return a.currentPalette().border.Alpha(0.75) }),
-				s.Dynamic(func() s.Attr {
-					return s.Hover(
-						s.Background(a.sidebarPillFill(true)),
-						s.BorderColor(a.currentPalette().border),
-					)
-				}),
-			).
-			OnClick(func() {
-				a.setSettingsOpen(false)
-			}).
-			Children(func() {
-				chromeIconBound(symClose, 11, func() s.Color { return a.currentPalette().muted })
-			})
 	})
 }
 
@@ -524,6 +454,9 @@ func (a *App) settingsPageContent(page settingsPage) {
 			settingLine{label: locales.SettingFontSize(), detail: locales.SettingFontSizeDetail(), control: func() { a.fontSizeControl() }},
 			settingLine{label: locales.SettingTabSize(), detail: locales.SettingTabSizeDetail(), control: func() { a.tabSizeControl() }},
 			settingLine{label: locales.SettingWrap(), detail: locales.SettingWrapDetail(), control: func() { a.wordWrapControl() }},
+			settingLine{label: locales.SettingSmoothCaret(), detail: locales.SettingSmoothCaretDetail(), control: func() { a.smoothCaretControl() }},
+			settingLine{label: locales.SettingBracketColors(), detail: locales.SettingBracketColorsDetail(), control: func() { a.bracketColorsControl() }},
+			settingLine{label: locales.SettingMinimap(), detail: locales.SettingMinimapDetail(), control: func() { a.minimapControl() }},
 		)
 		a.settingsGroup(locales.SectionReading(),
 			settingLine{label: locales.SettingMarkdown(), detail: locales.SettingMarkdownDetail(), control: func() { a.markdownViewControl() }},
@@ -538,8 +471,9 @@ func (a *App) settingsPageContent(page settingsPage) {
 	default:
 		a.themeGroup()
 		a.settingsGroup("",
-			settingLine{label: locales.SettingMaterial(), detail: locales.SettingMaterialDetail(), control: func() { a.materialControl() }},
+			settingLine{label: locales.SettingAccent(), detail: locales.SettingAccentDetail(), control: func() { a.accentControl() }},
 			settingLine{label: locales.SettingColorMode(), control: func() { a.appearanceControl() }},
+			settingLine{label: locales.SettingMaterial(), detail: locales.SettingMaterialDetail(), control: func() { a.materialControl() }},
 			settingLine{label: locales.SettingLanguage(), control: func() { a.languageControl() }},
 		)
 	}
@@ -711,16 +645,23 @@ func (a *App) editorPreviewCard() {
 			}
 			codeLine("1", func() []ui.Span {
 				colors := a.currentPalette()
+				b1 := colors.code
+				b2 := colors.code
+				if a.settingsSig.Get().BracketColors {
+					b1 = colors.accent
+					b2 = colors.warning
+				}
 				return []ui.Span{
 					{Text: "func ", Style: s.TextColor(colors.keyword)},
 					{Text: "describeEditor", Style: s.TextColor(colors.function)},
-					{Text: "(size, tabs ", Style: s.TextColor(colors.code)},
+					{Text: "(", Style: s.TextColor(b1)},
+					{Text: "size, tabs ", Style: s.TextColor(colors.code)},
 					{Text: "int", Style: s.TextColor(colors.typeName)},
 					{Text: ", wrap ", Style: s.TextColor(colors.code)},
 					{Text: "bool", Style: s.TextColor(colors.typeName)},
-					{Text: ") ", Style: s.TextColor(colors.code)},
-					{Text: "string", Style: s.TextColor(colors.typeName)},
-					{Text: " {", Style: s.TextColor(colors.code)},
+					{Text: ")", Style: s.TextColor(b1)},
+					{Text: " string ", Style: s.TextColor(colors.typeName)},
+					{Text: "{", Style: s.TextColor(b2)},
 				}
 			})
 			codeLine("2", func() []ui.Span {
@@ -731,18 +672,28 @@ func (a *App) editorPreviewCard() {
 			})
 			codeLine("3", func() []ui.Span {
 				colors := a.currentPalette()
+				b1 := colors.code
+				if a.settingsSig.Get().BracketColors {
+					b1 = colors.accent
+				}
 				return []ui.Span{
 					{Text: indentFn() + "return ", Style: s.TextColor(colors.keyword)},
 					{Text: "fmt.", Style: s.TextColor(colors.code)},
 					{Text: "Sprintf", Style: s.TextColor(colors.function)},
-					{Text: "(", Style: s.TextColor(colors.code)},
+					{Text: "(", Style: s.TextColor(b1)},
 					{Text: `"%d px · tab %d · wrap=%v"`, Style: s.TextColor(colors.str)},
-					{Text: ", size, tabs, wrap)", Style: s.TextColor(colors.code)},
+					{Text: ", size, tabs, wrap", Style: s.TextColor(colors.code)},
+					{Text: ")", Style: s.TextColor(b1)},
 				}
 			})
 			codeLine("4", func() []ui.Span {
+				colors := a.currentPalette()
+				b2 := colors.code
+				if a.settingsSig.Get().BracketColors {
+					b2 = colors.warning
+				}
 				return []ui.Span{
-					{Text: "}", Style: s.TextColor(a.currentPalette().code)},
+					{Text: "}", Style: s.TextColor(b2)},
 				}
 			})
 		})
@@ -768,12 +719,19 @@ func (a *App) themeGroup() {
 		}
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		a.settingsTitle(locales.SettingTheme())
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 2)).Children(func() {
+			a.settingsTitle(locales.SettingTheme())
+			ui.Spacer()
+			ui.Text(locales.ThemeGalleryHint()).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
+		})
 		tiles := ui.SegmentedBase(selectedSig)
 		tiles.Group.Key("themes").Label(locales.SettingTheme()).Style(
 			s.Width(s.Fill),
 			s.Wrap(true),
-			s.Gap(12),
+			s.Gap(10),
 			s.Align(s.Start),
 		).Children(func() {
 			for index, choice := range choices {
@@ -784,15 +742,67 @@ func (a *App) themeGroup() {
 	})
 }
 
+func (a *App) accentControl() {
+	choices := accentChoices()
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		for _, ch := range choices {
+			choice := ch
+			activeFn := func() bool { return a.settingsSig.Get().Accent == choice.id }
+			ringColor := func() s.Color {
+				if choice.id == settings.AccentAuto {
+					return a.activeAccent()
+				}
+				return choice.color
+			}
+			btn := ui.ButtonBase().Key(string(choice.id)).Role(ui.RoleButton).Label(choice.label()).Tooltip(choice.label()).
+				Style(
+					s.Width(24),
+					s.Height(24),
+					s.Radius(12),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.NoShrink(true),
+					s.Background(s.Transparent),
+					s.Dynamic(func() s.Attr {
+						if activeFn() {
+							return s.Of(s.BorderWidth(2), s.BorderColor(ringColor()))
+						}
+						return s.Of(s.BorderWidth(1), s.BorderColor(a.currentPalette().border))
+					}),
+				).OnClick(func() {
+				if a.settings.Accent != choice.id {
+					next := a.settings
+					next.Accent = choice.id
+					a.updateSettings(next)
+				}
+			})
+			btn.Children(func() {
+				if choice.id == settings.AccentAuto {
+					ui.Box().Style(s.Width(16), s.Height(16), s.Radius(8)).Draw(func(p *ui.Painter, r ui.Rect) {
+						cx, cy := r.X+r.W/2, r.Y+r.H/2
+						hw, hh := r.W/2, r.H/2
+						p.Fill(ui.Rect{X: r.X, Y: r.Y, W: hw, H: hh}, s.Hex("#1677ff"), 4)
+						p.Fill(ui.Rect{X: cx, Y: r.Y, W: hw, H: hh}, s.Hex("#10985c"), 4)
+						p.Fill(ui.Rect{X: r.X, Y: cy, W: hw, H: hh}, s.Hex("#c97a08"), 4)
+						p.Fill(ui.Rect{X: cx, Y: cy, W: hw, H: hh}, s.Hex("#d63b64"), 4)
+					})
+				} else {
+					ui.Box().Style(s.Width(16), s.Height(16), s.Radius(8), s.Background(choice.color))
+				}
+			})
+		}
+	})
+}
+
 func (a *App) themeTile(tile ui.Element, choice themeChoice, chosenFn func() bool) {
 	tile.Label(choice.name()).Tooltip(choice.about()).Style(
 		s.Direction(s.Vertical),
 		s.Width(themeTileWidth),
 		s.Shrink(0),
-		s.Padding(8),
-		s.Gap(8),
+		s.Padding(7),
+		s.Gap(6),
 		s.Align(s.Start),
-		s.Radius(14),
+		s.Radius(12),
 		s.Background(a.settingsCardBackground),
 		s.Dynamic(func() s.Attr {
 			if chosenFn() {
@@ -800,7 +810,7 @@ func (a *App) themeTile(tile ui.Element, choice themeChoice, chosenFn func() boo
 				return s.Of(
 					s.BorderWidth(2),
 					s.BorderColor(accent),
-					s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: accent.Alpha(0.16)}),
+					s.Shadow(s.BoxShadow{X: 0, Y: 3, Blur: 10, Spread: 0, Color: accent.Alpha(0.18)}),
 				)
 			}
 			return s.Of(
@@ -819,33 +829,41 @@ func (a *App) themeTile(tile ui.Element, choice themeChoice, chosenFn func() boo
 		}),
 	)
 	tile.Children(func() {
-		ui.Box().Key("preview").Style(s.Width(s.Fill), s.Height(themeTileHeight-16), s.NoShrink(true)).Children(func() {
-			ui.Box().Key("window").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radiusSmall+2), s.Overflow(s.Clip)).
+		ui.Box().Key("preview").Style(s.Width(s.Fill), s.Height(themeTileHeight-26), s.NoShrink(true)).Children(func() {
+			winBox := ui.Box().Key("window").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(radiusSmall), s.Overflow(s.Clip)).
 				Draw(func(p *ui.Painter, r ui.Rect) {
-					themePreview(p, r, paletteFor(choice.id, a.currentLook().theme.Dark))
+					themePreview(p, r, paletteFor(choice.id, a.settingsSig.Peek().Accent, a.currentLook().theme.Dark))
 				})
+			ui.Effect(func() {
+				a.settingsSig.Get()
+				a.currentLook()
+				winBox.Repaint()
+			})
 			ui.Box().Key("edge").Style(
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
-				s.Radius(radiusSmall+2), s.BorderWidth(1),
-				s.BorderColor(func() s.Color { return paletteFor(choice.id, a.currentLook().theme.Dark).border }),
+				s.Radius(radiusSmall), s.BorderWidth(1),
+				s.BorderColor(func() s.Color {
+					return paletteFor(choice.id, a.settingsSig.Get().Accent, a.currentLook().theme.Dark).border
+				}),
 			).PassThrough(true)
 			ui.Show(chosenFn, func() {
 				ui.Box().Key("chosen").Style(
-					s.Position(s.Absolute), s.Top(6), s.Right(6),
-					s.Width(18), s.Height(18), s.Radius(9),
+					s.Position(s.Absolute), s.Top(5), s.Right(5),
+					s.Width(17), s.Height(17), s.Radius(8.5),
 					s.Align(s.Center), s.Justify(s.Center),
 					s.Background(a.activeAccent),
 				).PassThrough(true).Children(func() {
-					chromeIconBound(symCheck, 11, func() s.Color { return a.currentPalette().accentText })
+					chromeIconBound(symCheck, 10, func() s.Color { return a.currentPalette().accentText })
 				})
 			})
 		})
-		ui.Column().Key("name").Style(s.Width(s.Fill), s.Padding(0, 2), s.Gap(1)).Children(func() {
-			ui.Text(choice.name()).Style(s.FontSize(13), s.FontWeight(600), s.MaxLines(1))
+		ui.Row().Key("name").Style(s.Width(s.Fill), s.Padding(0, 2), s.Align(s.Center)).Children(func() {
+			ui.Text(choice.name()).Style(s.FontSize(12.5), s.FontWeight(600), s.MaxLines(1))
+			ui.Spacer()
 			ui.Text(choice.about()).Style(
 				s.FontSize(smallFontSize-1),
 				s.TextColor(func() s.Color { return a.currentPalette().muted }),
-				s.MaxLines(2),
+				s.MaxLines(1),
 			)
 		})
 	})
@@ -1041,19 +1059,47 @@ func (a *App) tabSizeControl() {
 	}, locales.TabSizeAuto(), "2", "4", "8")
 }
 
-func (a *App) wordWrapControl() {
-	wrapSig := ui.NewSignal(a.settings.WordWrap)
-	ui.Watch(func() bool { return a.settingsSig.Get().WordWrap }, func(wrap bool, _ bool) {
-		wrapSig.Set(wrap)
+func (a *App) boolSettingSwitch(label string, get func(settings.Settings) bool, set func(*settings.Settings, bool)) {
+	sig := ui.NewSignal(get(a.settings))
+	ui.Watch(func() bool { return get(a.settingsSig.Get()) }, func(on bool, _ bool) {
+		sig.Set(on)
 	})
-	ui.Watch(wrapSig.Get, func(wrap bool, _ bool) {
-		if wrap != a.settings.WordWrap {
+	ui.Watch(sig.Get, func(on bool, _ bool) {
+		if on != get(a.settings) {
 			next := a.settings
-			next.WordWrap = wrap
+			set(&next, on)
 			a.updateSettings(next)
 		}
 	})
-	ui.Switch(wrapSig, locales.SettingWrap())
+	ui.Switch(sig, label)
+}
+
+func (a *App) wordWrapControl() {
+	a.boolSettingSwitch(locales.SettingWrap(),
+		func(cfg settings.Settings) bool { return cfg.WordWrap },
+		func(cfg *settings.Settings, on bool) { cfg.WordWrap = on },
+	)
+}
+
+func (a *App) smoothCaretControl() {
+	a.boolSettingSwitch(locales.SettingSmoothCaret(),
+		func(cfg settings.Settings) bool { return cfg.SmoothCaret },
+		func(cfg *settings.Settings, on bool) { cfg.SmoothCaret = on },
+	)
+}
+
+func (a *App) bracketColorsControl() {
+	a.boolSettingSwitch(locales.SettingBracketColors(),
+		func(cfg settings.Settings) bool { return cfg.BracketColors },
+		func(cfg *settings.Settings, on bool) { cfg.BracketColors = on },
+	)
+}
+
+func (a *App) minimapControl() {
+	a.boolSettingSwitch(locales.SettingMinimap(),
+		func(cfg settings.Settings) bool { return cfg.Minimap },
+		func(cfg *settings.Settings, on bool) { cfg.Minimap = on },
+	)
 }
 
 func (a *App) markdownViewControl() {

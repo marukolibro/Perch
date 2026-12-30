@@ -167,6 +167,7 @@ func (a *App) showOutline() {
 		return
 	}
 	a.hideQuickOpen()
+	a.hideCommandPalette()
 	a.closeOutline()
 	a.outlineRequest++
 	request := a.outlineRequest

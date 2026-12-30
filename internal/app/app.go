@@ -81,6 +81,7 @@ type App struct {
 	pathPopoverOpen   *ui.Signal[bool]
 
 	quick   quickOpen
+	palette commandPalette
 	outline outlineState
 	// outlineRequest invalidates answers of a closed finder or an older
 	// request.
@@ -150,6 +151,7 @@ type App struct {
 
 	closedTabs  []closedTab
 	recentFiles []string
+	untitledSeq int
 
 	stopWatch context.CancelFunc
 
@@ -157,6 +159,8 @@ type App struct {
 	trashItem func(string) error
 	// copyText writes text to the system clipboard. Tests replace it.
 	copyText func(string)
+	// saveDialog prompts for a destination path when saving an untitled scratchpad.
+	saveDialog func(mygo.SaveDialogOptions) (string, error)
 	// post runs a function on the main thread and redraws.
 	post func(func())
 	// after runs a function on the main thread once a delay has passed.
@@ -203,6 +207,7 @@ func New() *App {
 		settings:          defaults,
 		trashItem:         mygo.Shell.TrashItem,
 		copyText:          mygo.Clipboard.WriteText,
+		saveDialog:        mygo.Dialog.Save,
 	}
 	a.post = func(action func()) { a.window.Update(action) }
 	a.after = func(time.Duration, func()) {}
@@ -213,6 +218,7 @@ func New() *App {
 	a.find.initSignals()
 	a.files.initSignals()
 	a.quick.initSignals()
+	a.palette.initSignals()
 	a.outline.initSignals()
 	a.projectSymbols.initSignals()
 	a.references.initSignals()
@@ -520,7 +526,7 @@ func (a *App) activeTextDocument() *document {
 
 // save writes a document, refusing to replace a version it has not seen.
 func (a *App) save(d *document) error {
-	if d.external || d.editor == nil {
+	if d.external || d.editor == nil || d.untitled {
 		return nil
 	}
 	if d.conflict != conflictNone {
@@ -529,6 +535,13 @@ func (a *App) save(d *document) error {
 	data, err := d.content()
 	if err != nil {
 		return err
+	}
+	if d.savedOutside {
+		if err := os.WriteFile(d.path, data, 0o644); err != nil {
+			return err
+		}
+		d.editor.Buffer.MarkSaved()
+		return nil
 	}
 	digest, err := workspace.WriteText(a.root, d.path, data, d.digest)
 	if errors.Is(err, workspace.ErrChangedOnDisk) {
@@ -548,6 +561,10 @@ func (a *App) save(d *document) error {
 func (a *App) saveActive() {
 	d := a.activeDocument()
 	if d == nil {
+		return
+	}
+	if d.untitled {
+		a.promptSaveUntitled(d, false)
 		return
 	}
 	if err := a.save(d); err != nil {

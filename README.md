@@ -83,14 +83,14 @@ Reviews are kept as Git trees under `refs/perch/`, so they cost nothing in your 
 ## Read and find your way
 
 - **Terminal-grade split panes.** Split right (`⌘D`) or down (`⌘⇧D`) arbitrarily into floating islands with independent tab strips, shared file buffers (zero duplicate memory), directional focus (`⌘⌥←/→/↑/↓`), zoom (`⌘⇧↩`), equalize (`⌘⇧=`), and drag-to-split from tabs or the file tree.
-- **Syntax, Markdown, and media.** Syntax highlighting, three Markdown modes (Preview, dual-island Split, Source) with Table of Contents jump and HTML rendering, plus PNG, JPEG, GIF, WebP, and SVG previews.
-- **Fast navigation.** Quick open (`⌘P`, also `file:line` and `⌘↩` to open in split), go to line (`⌃G`), project search with include/exclude path filters and recent queries, caret whole-word highlights, and find and replace.
-- **Language servers.** Diagnostics, inline completion (`⌃Space`), go to definition, find references, file and project symbols, hover documentation, and path-bar symbol breadcrumbs — started lazily only when needed.
-- **Native appearance.** Three curated themes (**Perch** obsidian & sapphire, **Paper**, **Warm**), live-switchable window materials (Liquid Glass, Frosted, Solid), English and Simplified Chinese, and automatic per-project session restoration.
+- **Syntax, Markdown, and media.** Syntax highlighting, three Markdown modes (Preview, dual-island Split, Source) with Table of Contents jump and HTML rendering, HTML **Open in Browser**, plus PNG, JPEG, GIF, WebP, and SVG previews.
+- **Fast navigation.** Unified command palette (`⌘K` with `@`/`#`/`:`/`>` prefixes), Quick Open (`⌘P`, also `file:line` and `⌘↩` to open in split), go to line (`⌃G`), project search with include/exclude path filters and recent queries, caret whole-word highlights, and find and replace.
+- **Review and formatting in place.** Inline Diff Lens (`⌘⌥D`) right inside the editor, built-in zero-dependency formatting for Go (`go/format`) and JSON, plus LSP `textDocument/formatting` (`⌘⇧I`, single-step undo), diagnostics, inline completion (`⌃Space`), go to definition, find references, file and project symbols, hover documentation, and path-bar symbol breadcrumbs — started lazily only when needed.
+- **Native appearance.** Top-centered macOS Preferences window, 6 dual-mode themes (**Alabaster**, **Editorial**, **Nordic**, **Rosé**, **Matcha**, **Noir**) with live previews and accent swatches, live-switchable window materials (Liquid Glass, Frosted, Solid), English and Simplified Chinese, and automatic per-project session restoration.
 
 ## Edit lightly
 
-Perch edits text with undo, find and replace, and file operations in the tree: create, rename, move to the Trash. Open tabs follow a rename and keep their unsaved edits. If an agent rewrites a file while you edit it, Perch asks which version to keep instead of overwriting either one.
+Perch edits text with undo, find and replace, built-in Go/JSON and LSP formatting (`⌘⇧I`), a smart untitled scratchpad (`⌘N`, works with or without an open folder and auto-detects language on paste), and inline file operations in the tree: create (`⌘⌥N`), rename, move to the Trash. Open tabs follow a rename and keep their unsaved edits. If an agent rewrites a file while you edit it, Perch asks which version to keep instead of overwriting either one.
 
 ## What Perch does not do
 
@@ -104,7 +104,11 @@ On Windows and Linux, `⌘` is `Ctrl`, `⌥` is `Alt` and `⌃` is `Ctrl`.
 
 | Action | Shortcut |
 | --- | --- |
+| Command palette (`@`/`#`/`:`/`>`) | `⌘K` |
 | Go to file, or `file:line` (`⌘↩` in split) | `⌘P` |
+| New untitled file / create in tree | `⌘N` / `⌥⌘N` |
+| Format document | `⇧⌘I` |
+| Toggle inline diff lens | `⌥⌘D` |
 | Go to line | `⌃G` |
 | Find in file | `⌘F` |
 | Find and replace | `⌥⌘F` |
@@ -135,7 +139,7 @@ On Windows and Linux, `⌘` is `Ctrl`, `⌥` is `Alt` and `⌃` is `Ctrl`.
 
 ## Language servers
 
-Perch knows 22 languages out of the box and works with any server that speaks the Language Server Protocol. Open **Settings → Language servers** to see which servers are installed, turn languages on or off, and copy install commands.
+Perch ships with built-in zero-dependency formatting for Go (`go/format`) and JSON, knows 22 languages out of the box, and works with any server that speaks the Language Server Protocol. Open **Settings → Language Servers** to see built-in engines, ready servers on this Mac, recommended one-click installs, and collapsible additional languages.
 
 To add another language, choose **Open Configuration File** on that page and add an entry:
 

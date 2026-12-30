@@ -94,6 +94,35 @@ func (p *Pool) DidCloseIfRunning(server Server, file string) {
 	_ = client.DidClose(resolved)
 }
 
+// FormatDocument asks the file's server to format document, starting it on
+// demand when needed.
+func (p *Pool) FormatDocument(ctx context.Context, server Server, document Document, options FormattingOptions) ([]TextEdit, error) {
+	client, file, err := p.client(ctx, server, document.Path)
+	if err != nil {
+		return nil, err
+	}
+	document.Path = file
+	return client.FormatDocument(ctx, document, options)
+}
+
+// StopServer terminates the running server for file if one is active.
+func (p *Pool) StopServer(server Server, file string) {
+	root, _, err := p.serverPaths(file, server.RootMarkers)
+	if err != nil {
+		return
+	}
+	key := clientKey(server, root)
+	p.mu.Lock()
+	entry, ok := p.clients[key]
+	if ok {
+		delete(p.clients, key)
+	}
+	p.mu.Unlock()
+	if ok && entry != nil && entry.client != nil {
+		entry.client.Close()
+	}
+}
+
 // Completion asks the file's server for completions, starting it if needed.
 func (p *Pool) Completion(ctx context.Context, server Server, document Document, position Position) ([]CompletionItem, error) {
 	client, file, err := p.client(ctx, server, document.Path)

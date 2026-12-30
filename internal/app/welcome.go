@@ -79,9 +79,10 @@ func (a *App) welcomeView() {
 				ui.Text("Perch").Style(s.FontSize(24), s.FontWeight(600), s.LetterSpacing(-0.3), s.Padding(4, 0, 0, 0))
 				ui.Text(locales.AppTagline()).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }), s.TextAlign(s.Center))
 				ui.Box().Style(s.Height(6))
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 					a.glassTintButton(locales.OpenFolder(), a.chooseFolder)
-					a.keycapDynamic(func() string { return openFolderKeys.binding(a.settingsSig.Get()).label() })
+					a.glassActionButton(locales.NewScratchpadButton(), a.newUntitledDocument)
+					a.keycapDynamic(func() string { return newUntitledKeys.binding(a.settingsSig.Get()).label() })
 				})
 				a.recentProjectsView()
 				a.dropHintView(dragging)
@@ -101,6 +102,7 @@ func (a *App) dropHintView(dragging *ui.Signal[bool]) {
 		s.Justify(s.Center),
 		s.Radius(radiusControl),
 		s.BorderWidth(1),
+		ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr {
 			colors := a.currentPalette()
 			if dragging.Get() {
@@ -137,48 +139,60 @@ func (a *App) openDroppedFolder(path string) {
 	}
 }
 
-// noFileHint is a shortcut the empty editor teaches.
+// noFileHint is an interactive shortcut row on the empty canvas.
 type noFileHint struct {
 	label string
+	icon  chromeIcon
 	keys  shortcutAction
+	run   func()
 }
 
-// noFileView fills the editor while no file is open with the shortcuts that
-// find one, which are otherwise only in the menus.
+// noFileView fills the editor while no file is open with clickable glass action
+// rows and their shortcut keycaps.
 func (a *App) noFileView() {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-		ui.Icon(iconPerch).Style(s.FontSize(32), s.TextColor(func() s.Color { return a.currentPalette().border }))
-		ui.Text(locales.ChooseFileToRead()).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }))
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+		ui.Icon(iconPerch).Style(s.FontSize(34), s.TextColor(func() s.Color { return a.currentPalette().border }))
+		ui.Text(locales.ChooseFileToRead()).Style(s.FontSize(14), s.FontWeight(500), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 		ui.Box().Style(s.Height(4))
 		ui.Dynamic(func() {
 			cfg := a.settingsSig.Get()
 			hints := []noFileHint{
-				{locales.HintOpenFile(), goToFileKeys},
-				{locales.HintSearchProject(), findInFilesKeys},
-				{locales.HintProjectSymbols(), goToProjectSymbolKeys},
-				{locales.HintShowChanges(), showChangesKeys},
-				{locales.HintFindReferences(), findReferencesKeys},
+				{locales.HintNewScratchpad(), symFilePlus, newUntitledKeys, a.newUntitledDocument},
+				{locales.HintCommandPalette(), symSearch, commandPaletteKeys, a.showCommandPalette},
+				{locales.HintOpenFile(), symFiles, goToFileKeys, a.showQuickOpen},
+				{locales.HintSearchProject(), symSearch, findInFilesKeys, a.showFindInFiles},
+				{locales.HintProjectSymbols(), symOutline, goToProjectSymbolKeys, a.showProjectSymbols},
+				{locales.HintShowChanges(), symGit, showChangesKeys, a.showChanges},
 			}
 			hints = slices.DeleteFunc(hints, func(hint noFileHint) bool { return hint.keys.binding(cfg).key == "" })
-			ui.Row().Style(s.Gap(14)).Children(func() {
-				ui.Column().Style(s.Gap(7), s.Align(s.End)).Children(func() {
-					for _, hint := range hints {
-						ui.Box().Style(s.Height(noFileHintHeight), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							ui.Text(hint.label).Style(s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }))
-						})
-					}
-				})
-				ui.Column().Style(s.Gap(7), s.Align(s.Start)).Children(func() {
-					for _, hint := range hints {
-						ui.Box().Style(s.Height(noFileHintHeight), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							a.keycapView(hint.keys.binding(cfg).label())
-						})
-					}
-				})
+			ui.Column().Style(s.Width(288), s.Gap(4)).Children(func() {
+				for _, hint := range hints {
+					h := hint
+					btn := ui.ButtonBase().Key(h.label).Role(ui.RoleButton).Label(h.label).Style(
+						s.Width(s.Fill),
+						s.Height(noFileHintHeight),
+						s.Padding(0, 12),
+						s.Gap(10),
+						s.Radius(radiusControl),
+						s.Align(s.Center),
+						ui.Animate(motionMicro),
+						hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+					).OnClick(h.run)
+					btn.Children(func() {
+						chromeIconBound(h.icon, 13, func() s.Color { return a.currentPalette().muted })
+						ui.Text(h.label).Style(
+							s.FontSize(smallFontSize+0.5),
+							s.TextColor(func() s.Color { return a.currentPalette().text.Alpha(0.86) }),
+							s.Grow(1),
+							s.MaxLines(1),
+						)
+						a.keycapView(h.keys.binding(cfg).label())
+					})
+				}
 			})
 		})
 	})
 }
 
-// noFileHintHeight lines up a hint's words with its key cap.
-const noFileHintHeight float32 = 18
+// noFileHintHeight sets the comfortable row height of empty-canvas actions.
+const noFileHintHeight float32 = 34

@@ -574,7 +574,9 @@ func TestCollapseAllKeepsVisibleSelection(t *testing.T) {
 	tester.Frame()
 
 	clickFile(t, tester, "docs")
+	tester.Advance(250 * time.Millisecond)
 	clickFile(t, tester, "nested")
+	tester.Advance(250 * time.Millisecond)
 	clickFile(t, tester, "child.txt")
 	clickFile(t, tester, locales.CollapseAll())
 	if _, visible := tester.AccessByRole(ui.RoleTreeItem, "nested"); visible || a.selectedTreePath() != "" {
@@ -582,6 +584,7 @@ func TestCollapseAllKeepsVisibleSelection(t *testing.T) {
 	}
 
 	clickFile(t, tester, "docs")
+	tester.Advance(250 * time.Millisecond)
 	clickFile(t, tester, "root.txt")
 	clickFile(t, tester, locales.CollapseAll())
 	if got := a.selectedTreePath(); got != "root.txt" {
@@ -1722,7 +1725,7 @@ func TestSettingsChangeTheOpenWindow(t *testing.T) {
 
 	a.showSettings()
 	tester.Frame()
-	for _, want := range []string{"Settings", "Theme", "Perch", "Paper", "Warm", "Light or dark"} {
+	for _, want := range []string{"Settings", "Theme", "Alabaster", "Editorial", "Nordic", "Rosé", "Matcha", "Noir", "Light or dark"} {
 		if !tester.HasText(want) {
 			t.Fatalf("settings do not show %q; texts %q", want, tester.Texts())
 		}
@@ -1731,6 +1734,10 @@ func TestSettingsChangeTheOpenWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
+	if preview, ok := tester.Find(locales.EditorPreviewLabel()); ok {
+		tester.Scroll(ui.Point{X: preview.X + 40, Y: preview.Y + 40}, 0, 420)
+		tester.Frame()
+	}
 	if err := tester.Click("Source"); err != nil {
 		t.Fatal(err)
 	}
@@ -2247,6 +2254,10 @@ func TestLanguageSettingsListEveryServer(t *testing.T) {
 	}
 	followPosts(t, posted, tester, func() bool { return a.languages.checked })
 	tester.Frame()
+	// Cold/rare languages live inside the collapsible "More languages" group.
+	a.languages.extraOpen = true
+	a.languages.extraOpenSig.Set(true)
+	tester.Frame()
 	if !tester.HasText("Zig") {
 		t.Errorf("texts %q", tester.Texts())
 	}
@@ -2255,20 +2266,20 @@ func TestLanguageSettingsListEveryServer(t *testing.T) {
 func TestChoosingAThemeRecolorsTheWindow(t *testing.T) {
 	a, tester := openWorkspace(t, t.TempDir())
 	tester.Frame()
-	if a.settings.Theme != settings.ThemePerch || a.look.palette.background != paletteFor(settings.ThemePerch, false).background {
+	if a.settings.Theme != settings.ThemeAlabaster || a.look.palette.background != paletteFor(settings.ThemeAlabaster, settings.AccentAuto, false).background {
 		t.Fatalf("first launch shows %q", a.settings.Theme)
 	}
 	a.showSettings()
 	tester.Frame()
-	if err := tester.Click("Paper"); err != nil {
+	if err := tester.Click("Editorial"); err != nil {
 		t.Fatalf("%v; texts %q", err, tester.Texts())
 	}
 	tester.Frame()
 	tester.Frame()
-	if a.settings.Theme != settings.ThemePaper {
+	if a.settings.Theme != settings.ThemeEditorial {
 		t.Fatalf("the theme is %q", a.settings.Theme)
 	}
-	if a.look.palette.background != paletteFor(settings.ThemePaper, false).background || a.look.grain == nil {
+	if a.look.palette.background != paletteFor(settings.ThemeEditorial, settings.AccentAuto, false).background || a.look.grain == nil {
 		t.Errorf("the window did not change: %+v", a.look.palette.background)
 	}
 }

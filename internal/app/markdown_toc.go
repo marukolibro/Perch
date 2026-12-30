@@ -34,13 +34,22 @@ func (a *App) markdownTOCButton(d *document) {
 
 func (a *App) markdownTOCPopoverView(d *document) {
 	headings := a.markdownHeadingsFor(d)
-	ui.Column().Style(s.Width(tocPopoverWidth), s.Gap(2)).Children(func() {
-		ui.Text(locales.TableOfContents()).Style(
-			s.FontSize(smallFontSize-1),
-			s.FontWeight(600),
-			s.TextColor(func() s.Color { return a.currentPalette().muted }),
-			s.Padding(2, 8, 6, 8),
-		)
+	ui.Column().Style(s.Width(tocPopoverWidth), s.Gap(2), s.Padding(4)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 8, 6, 8), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.TableOfContents()).Style(
+				s.FontSize(smallFontSize-1),
+				s.FontWeight(600),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
+			ui.Spacer()
+			if len(headings) > 0 {
+				ui.Text(intLabel(len(headings))).Style(
+					s.FontSize(smallFontSize-2),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				)
+			}
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 4, 2, 4), s.Background(func() s.Color { return a.currentPalette().border.Alpha(0.7) }))
 		if len(headings) == 0 {
 			ui.Text(locales.NoHeadings()).Style(
 				s.FontSize(smallFontSize),
@@ -62,13 +71,30 @@ func (a *App) markdownTOCPopoverView(d *document) {
 func (a *App) markdownTOCRowView(d *document, sym outlineSymbol) {
 	depth := max(0, sym.level-1)
 	padLeft := 8 + float32(depth)*tocLevelIndent
+	slug := markdown.Slug(sym.name)
+	activeFn := func() bool {
+		return slug != "" && d.anchorSig.Get() == slug
+	}
 	row := ui.ButtonBase().Style(
 		s.Width(s.Fill),
 		s.Padding(5, 8, 5, padLeft),
 		s.Radius(radiusSmall),
 		s.Justify(s.Start),
 		s.Align(s.Center),
-		hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+		s.Gap(6),
+		ui.Animate(motionMicro),
+		s.Dynamic(func() s.Attr {
+			if activeFn() {
+				return s.Background(a.activeAccent().Alpha(0.11))
+			}
+			return s.Attr{}
+		}),
+		hoverBg(func() s.Color {
+			if activeFn() {
+				return a.activeAccent().Alpha(0.14)
+			}
+			return a.currentPalette().glassHover
+		}),
 	).Role(ui.RoleButton).Label(sym.name).OnClick(func() {
 		d.setTocOpen(false)
 		a.jumpToMarkdownHeading(d, sym)
@@ -84,10 +110,21 @@ func (a *App) markdownTOCRowView(d *document, sym outlineSymbol) {
 		muted = true
 	}
 	row.Children(func() {
+		ui.Show(activeFn, func() {
+			ui.Box().Style(s.Width(2), s.Height(12), s.Radius(1), s.NoShrink(true), s.Background(a.activeAccent)).AccessHidden(true)
+		})
 		ui.Text(sym.name).Style(
 			s.FontSize(smallFontSize),
-			s.FontWeight(s.Weight(weight)),
+			s.FontWeight(func() s.Weight {
+				if activeFn() {
+					return 600
+				}
+				return s.Weight(weight)
+			}),
 			s.TextColor(func() s.Color {
+				if activeFn() {
+					return a.activeAccent()
+				}
 				if muted {
 					return a.currentPalette().muted
 				}

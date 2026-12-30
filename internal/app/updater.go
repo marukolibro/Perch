@@ -578,20 +578,6 @@ func (a *App) updaterAvailableVersion() string {
 	return a.updater.availableVersion()
 }
 
-func (a *App) appVersionShort() string {
-	v := ""
-	if a.updater != nil && a.updater.backend != nil && a.updater.backend.version != nil {
-		v = strings.TrimSpace(a.updater.backend.version())
-	}
-	if v == "" {
-		return "dev"
-	}
-	if !strings.HasPrefix(v, "v") {
-		return "v" + v
-	}
-	return v
-}
-
 func formatVersionTag(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" {

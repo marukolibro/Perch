@@ -101,7 +101,7 @@ func (a *App) toastsView() {
 	}
 	ui.Show(hasAny, func() {
 		ui.Overlay(func() {
-			ui.Column().Style(s.Position(s.Absolute), s.Right(toastEdgeSpace), s.Bottom(statusBarHeight+toastEdgeSpace), s.Width(toastWidth), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Position(s.Absolute), s.Right(toastEdgeSpace), s.Bottom(statusBarHeight+toastEdgeSpace+12), s.Width(toastWidth), s.Gap(8)).Children(func() {
 				ui.Show(func() bool { return a.noticeSig.Get() != (toast{}) }, func() {
 					a.toastCardView(a.noticeSig, false, func() { a.setNotice(toast{}) })
 				})
@@ -121,6 +121,7 @@ func (a *App) toastCardView(messageSig *ui.Signal[toast], isBrief bool, dismiss 
 		s.Gap(10),
 		s.Padding(11, 10, 11, 12),
 		s.Align(s.Start),
+		toastMotionAttrs(),
 		s.Dynamic(func() s.Attr { return a.glassOverlayAttr(radiusCard) }),
 	)
 	if isBrief {

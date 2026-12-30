@@ -105,6 +105,7 @@ func (a *App) showGoToLine() {
 		return
 	}
 	a.closeOutline()
+	a.hideCommandPalette()
 	a.hideQuickOpen()
 	a.quick.lineOnly = true
 	a.quick.setOpen(true)
@@ -120,6 +121,7 @@ func (a *App) showQuickOpen() {
 		return
 	}
 	a.closeOutline()
+	a.hideCommandPalette()
 	a.hideQuickOpen()
 	ctx, cancel := context.WithCancel(context.Background())
 	a.quick.cancel = cancel

@@ -59,10 +59,11 @@ type palette struct {
 	grain float32
 }
 
-// lookKey names a look: a theme in one appearance.
+// lookKey names a look: a theme, optional accent override, and appearance.
 type lookKey struct {
-	theme settings.Theme
-	dark  bool
+	theme  settings.Theme
+	accent settings.Accent
+	dark   bool
 }
 
 // look is everything the window draws with in one appearance.
@@ -300,10 +301,11 @@ func newHoverMarkdownTheme(reading *markdown.Theme) *markdown.Theme {
 // lookFor returns the look of the chosen theme in the window's appearance,
 // built the first time it shows.
 func (a *App) lookFor(base *ui.Theme) *look {
-	key := lookKey{theme: a.settingsSig.Get().Theme, dark: base.Dark}
+	cfg := a.settingsSig.Get()
+	key := lookKey{theme: cfg.Theme, accent: cfg.Accent, dark: base.Dark}
 	made, built := a.looks[key]
 	if !built {
-		made = newLook(base, paletteFor(key.theme, key.dark))
+		made = newLook(base, paletteFor(key.theme, key.accent, key.dark))
 		a.looks[key] = made
 	}
 	return made

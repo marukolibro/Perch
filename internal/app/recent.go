@@ -380,16 +380,27 @@ func (a *App) recentProjectRow(project recentProject, place int, now time.Time) 
 		Style(
 			s.Width(s.Fill),
 			s.Height(recentRowHeight),
-			s.Gap(9),
-			s.Padding(6, 8),
+			s.Gap(10),
+			s.Padding(6, 10),
 			s.Radius(radiusControl),
+			ui.Animate(motionMicro),
 			hoverBg(func() s.Color { return a.currentPalette().glassHover }),
 		).
 		OnClick(func() {
 			a.openRecentProject(project.root)
 		}).
 		Children(func() {
-			chromeIconBound(symFolder, iconFontSize, func() s.Color { return a.activeAccent() })
+			ui.Box().Style(
+				s.Width(30),
+				s.Height(30),
+				s.Radius(radiusSmall+1),
+				s.NoShrink(true),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Background(func() s.Color { return a.activeAccent().Alpha(0.11) }),
+			).Children(func() {
+				chromeIconBound(symFolder, iconFontSize, a.activeAccent)
+			})
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 				ui.Text(name).Style(s.FontWeight(500), s.MaxLines(1))
 				ui.Text(shortenProjectPath(project.root)).Style(
@@ -398,8 +409,26 @@ func (a *App) recentProjectRow(project recentProject, place int, now time.Time) 
 					s.MaxLines(1),
 				)
 			})
-			if about := recentAbout(project, now); about != "" {
-				ui.Text(about).Style(
+			if project.branch != "" {
+				ui.Row().Style(
+					s.Height(20),
+					s.Padding(0, 7),
+					s.Gap(4),
+					s.Radius(radiusPill),
+					s.NoShrink(true),
+					s.Align(s.Center),
+					s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+				).Children(func() {
+					chromeIconBound(symGit, 10, func() s.Color { return a.currentPalette().muted })
+					ui.Text(project.branch).Style(
+						s.FontSize(smallFontSize-1.5),
+						s.TextColor(func() s.Color { return a.currentPalette().muted }),
+						s.MaxLines(1),
+					)
+				})
+			}
+			if !project.opened.IsZero() {
+				ui.Text(relativeTime(project.opened, now)).Style(
 					s.FontSize(smallFontSize-1),
 					s.TextColor(func() s.Color { return a.currentPalette().muted }),
 					s.MaxLines(1),
@@ -412,18 +441,6 @@ func (a *App) recentProjectRow(project recentProject, place int, now time.Time) 
 				})
 			}
 		})
-}
-
-// recentAbout joins a recent project's branch and when it was last open.
-func recentAbout(project recentProject, now time.Time) string {
-	parts := make([]string, 0, 2)
-	if project.branch != "" {
-		parts = append(parts, project.branch)
-	}
-	if !project.opened.IsZero() {
-		parts = append(parts, relativeTime(project.opened, now))
-	}
-	return strings.Join(parts, " · ")
 }
 
 // openRecentProject opens a recent project in this window.

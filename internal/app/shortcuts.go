@@ -30,8 +30,12 @@ var (
 	settingsKeys          = shortcutAction{"settings", locales.MenuSettings, keyCombo{ui.Cmd, ","}}
 	newWindowKeys         = shortcutAction{"newWindow", locales.MenuNewWindow, keyCombo{ui.Cmd | ui.Shift, "N"}}
 	openFolderKeys        = shortcutAction{"openFolder", locales.MenuOpenFolder, keyCombo{ui.Cmd, "O"}}
+	newUntitledKeys       = shortcutAction{"newUntitled", locales.MenuNewUntitled, keyCombo{ui.Cmd, "N"}}
+	newWorkspaceFileKeys  = shortcutAction{"newWorkspaceFile", locales.MenuNewWorkspaceFile, keyCombo{ui.Cmd | ui.Alt, "N"}}
+	commandPaletteKeys    = shortcutAction{"commandPalette", locales.MenuCommandPalette, keyCombo{ui.Cmd, "K"}}
 	goToFileKeys          = shortcutAction{"goToFile", locales.MenuGoToFile, keyCombo{ui.Cmd, "P"}}
 	saveKeys              = shortcutAction{"save", locales.Save, keyCombo{ui.Cmd, "S"}}
+	formatDocumentKeys    = shortcutAction{"formatDocument", locales.MenuFormatDocument, keyCombo{ui.Cmd | ui.Shift, "I"}}
 	closeTabKeys          = shortcutAction{"closeTab", locales.CloseTab, keyCombo{ui.Cmd, "W"}}
 	closeWindowKeys       = shortcutAction{"closeWindow", locales.MenuCloseWindow, keyCombo{ui.Cmd | ui.Shift, "W"}}
 	findInFileKeys        = shortcutAction{"findInFile", locales.MenuFindInFile, keyCombo{ui.Cmd, "F"}}
@@ -46,6 +50,7 @@ var (
 	nextTabKeys           = shortcutAction{"nextTab", locales.MenuNextTab, keyCombo{ui.Cmd | ui.Shift, "]"}}
 	previousTabKeys       = shortcutAction{"previousTab", locales.MenuPreviousTab, keyCombo{ui.Cmd | ui.Shift, "["}}
 	toggleMarkdownKeys    = shortcutAction{"toggleMarkdown", locales.MenuToggleMarkdown, keyCombo{ui.Cmd | ui.Shift, "V"}}
+	toggleInlineDiffKeys  = shortcutAction{"toggleInlineDiff", locales.MenuToggleInlineDiff, keyCombo{ui.Cmd | ui.Alt, "D"}}
 	collapseAllKeys       = shortcutAction{"collapseAll", locales.CollapseAll, keyCombo{0, ""}}
 	showChangesKeys       = shortcutAction{"showChanges", locales.MenuShowChanges, keyCombo{ui.Cmd | ui.Shift, "R"}}
 	markReviewedKeys      = shortcutAction{"markReviewed", locales.MenuMarkReviewed, keyCombo{ui.Cmd, "Enter"}}
@@ -90,10 +95,10 @@ var shortcutGroups = []struct {
 	title   func() string
 	actions []shortcutAction
 }{
-	{locales.MenuFile, []shortcutAction{openFolderKeys, goToFileKeys, newWindowKeys, saveKeys, copyLineRefKeys, closeTabKeys, reopenClosedTabKeys, closeWindowKeys}},
+	{locales.MenuFile, []shortcutAction{newUntitledKeys, newWorkspaceFileKeys, openFolderKeys, commandPaletteKeys, goToFileKeys, newWindowKeys, saveKeys, formatDocumentKeys, copyLineRefKeys, closeTabKeys, reopenClosedTabKeys, closeWindowKeys}},
 	{locales.MenuFind, []shortcutAction{findInFileKeys, findReplaceKeys, findInFilesKeys}},
 	{locales.MenuGo, []shortcutAction{goToLineKeys, goToSymbolKeys, goToProjectSymbolKeys, goToDefinitionKeys, findReferencesKeys, goBackKeys, goForwardKeys}},
-	{locales.MenuView, []shortcutAction{settingsKeys, toggleSidebarKeys, revealInTreeKeys, splitRightKeys, splitDownKeys, focusPaneLeftKeys, focusPaneRightKeys, focusPaneUpKeys, focusPaneDownKeys, zoomPaneKeys, equalizePanesKeys, closePaneKeys, toggleMarkdownKeys, collapseAllKeys, foldAllKeys, unfoldAllKeys, zoomInKeys, zoomOutKeys, resetZoomKeys, showChangesKeys, markReviewedKeys, nextChangeKeys, previousChangeKeys}},
+	{locales.MenuView, []shortcutAction{settingsKeys, toggleSidebarKeys, revealInTreeKeys, splitRightKeys, splitDownKeys, focusPaneLeftKeys, focusPaneRightKeys, focusPaneUpKeys, focusPaneDownKeys, zoomPaneKeys, equalizePanesKeys, closePaneKeys, toggleMarkdownKeys, toggleInlineDiffKeys, collapseAllKeys, foldAllKeys, unfoldAllKeys, zoomInKeys, zoomOutKeys, resetZoomKeys, showChangesKeys, markReviewedKeys, nextChangeKeys, previousChangeKeys}},
 	{locales.ShortcutTabs, append([]shortcutAction{nextTabKeys, previousTabKeys, cycleNextKeys, cyclePreviousKeys}, numberedTabKeys...)},
 }
 

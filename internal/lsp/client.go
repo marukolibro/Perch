@@ -226,6 +226,7 @@ func (c *Client) initialize(ctx context.Context, root string, options json.RawMe
 				"hover": {"contentFormat": ["markdown", "plaintext"]},
 				"documentSymbol": {"hierarchicalDocumentSymbolSupport": true},
 				"publishDiagnostics": {},
+				"formatting": {},
 				"completion": {"completionItem": {"snippetSupport": true, "documentationFormat": ["markdown", "plaintext"]}}
 			},
 			"workspace": {"configuration": true, "workspaceFolders": true, "symbol": {}}

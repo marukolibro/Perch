@@ -824,7 +824,15 @@ func (a *App) commitChangesView() {
 
 // commitHeaderView shows a commit's subject, who made it and when.
 func (a *App) commitHeaderView(commit review.Commit) {
-	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(6), s.Padding(12, 16, 10, 16)).Children(func() {
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Gap(6),
+		s.PaddingTop(10),
+		s.PaddingBottom(10),
+		s.PaddingEnd(16),
+		s.PaddingStart(16),
+	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(commit.Subject).Style(s.FontWeight(600), s.MaxLines(2), s.Grow(1), s.Shrink(1))
 			ui.Show(func() bool {

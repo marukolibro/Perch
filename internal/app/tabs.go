@@ -99,6 +99,18 @@ func (a *App) paneShortcuts() {
 	})
 }
 
+// windowShortcuts registers Concept A command and editor shortcuts inside the window.
+func (a *App) windowShortcuts() {
+	ui.Dynamic(func() {
+		cfg := a.settingsSig.Get()
+		newUntitledKeys.register(cfg, a.newUntitledDocument)
+		newWorkspaceFileKeys.register(cfg, a.newWorkspaceFile)
+		commandPaletteKeys.register(cfg, a.showCommandPalette)
+		formatDocumentKeys.register(cfg, a.formatActiveDocument)
+		toggleInlineDiffKeys.register(cfg, a.toggleInlineDiff)
+	})
+}
+
 // closeOtherTabs closes every open tab except keep, asking for unsaved ones.
 func (a *App) closeOtherTabs(keep *document) {
 	targets := make([]*document, 0, len(a.documents))
@@ -196,7 +208,7 @@ func (a *App) continuePendingClose() {
 // recordClosedTab pushes a closed tab onto the reopen stack, deduplicating by
 // path.
 func (a *App) recordClosedTab(d *document) {
-	if d == nil || d.path == "" {
+	if d == nil || d.path == "" || d.untitled {
 		return
 	}
 	entry := closedTab{path: d.path, external: d.external}

@@ -51,6 +51,14 @@ type document struct {
 	// external marks a read-only file outside the workspace, whose path is
 	// absolute.
 	external bool
+	// untitled marks a ⌘N scratchpad buffer that has not been saved to disk yet.
+	untitled bool
+	// savedOutside marks an untitled file saved to an absolute path outside the
+	// workspace root (editable, unlike read-only external files).
+	savedOutside bool
+	// langManual stops automatic paste detection after an explicit user choice.
+	langManual bool
+	langSig    *ui.Signal[string]
 	// focusEl is the editor's view element, to move the keyboard to it.
 	focusEl ui.Element
 	// digest identifies the disk content the buffer was last in step with.
@@ -100,15 +108,25 @@ type document struct {
 	diagSyncVersion uint64
 	diagSyncStarts  uint64
 	diagSyncCancel  func()
+	// inlineDiff toggles Concept A's interactive baseline diff blocks in the live editor.
+	inlineDiff    bool
+	inlineDiffSig *ui.Signal[bool]
+	diffBaseSig   *ui.Signal[uint64]
 }
 
 func newDocument(root string, relPath string, file workspace.TextFile) *document {
 	buffer := editor.NewBuffer(file.Text)
-	buffer.SetLanguage(editor.LanguageForText(path.Base(relPath), file.Text))
+	lang := editor.LanguageForText(path.Base(relPath), file.Text)
+	buffer.SetLanguage(lang)
+	langName := ""
+	if lang != nil {
+		langName = lang.Name
+	}
 	dir := filepath.Join(root, filepath.FromSlash(path.Dir(relPath)))
 	return &document{
 		path:             relPath,
 		pathSig:          ui.NewSignal(relPath),
+		langSig:          ui.NewSignal(langName),
 		editor:           &editor.State{Buffer: buffer, Label: relPath, LineHeight: codeLineHeight},
 		digest:           file.Digest,
 		conflictSig:      ui.NewSignal(conflictNone),
@@ -125,6 +143,8 @@ func newDocument(root string, relPath string, file workspace.TextFile) *document
 		imageRevSig:      ui.NewSignal(uint64(0)),
 		diagSig:          ui.NewSignal([2]int{}),
 		diagSyncVersion:  ^uint64(0),
+		inlineDiffSig:    ui.NewSignal(false),
+		diffBaseSig:      ui.NewSignal[uint64](0),
 	}
 }
 
@@ -164,6 +184,17 @@ func (d *document) setDiagCounts(errs int, warnings int) {
 	}
 }
 
+func (d *document) setInlineDiff(on bool) {
+	d.inlineDiff = on
+	if d.inlineDiffSig != nil {
+		d.inlineDiffSig.Set(on)
+	}
+}
+
+func (d *document) bumpDiffBase() {
+	bumpSignal(d.diffBaseSig)
+}
+
 func (d *document) bumpImageRev() {
 	bumpSignal(d.imageRevSig)
 }
@@ -191,9 +222,37 @@ func newExternalDocument(file string, text workspace.TextFile) *document {
 	return d
 }
 
+func (d *document) languageName() string {
+	if d == nil || d.editor == nil {
+		return ""
+	}
+	if l := d.editor.Buffer.Language(); l != nil {
+		return l.Name
+	}
+	return ""
+}
+
+func (d *document) setLanguage(lang *editor.Language, manual bool) {
+	if d == nil || d.editor == nil {
+		return
+	}
+	d.editor.Buffer.SetLanguage(lang)
+	if manual {
+		d.langManual = true
+	}
+	name := ""
+	if lang != nil {
+		name = lang.Name
+	}
+	if d.langSig != nil {
+		d.langSig.Set(name)
+	}
+	d.editor.Refresh()
+}
+
 // absolutePath returns where the document's file is on the machine.
 func (d *document) absolutePath(root string) string {
-	if d.external {
+	if d.external || d.savedOutside || filepath.IsAbs(d.path) {
 		return d.path
 	}
 	return filepath.Join(root, filepath.FromSlash(d.path))
@@ -201,7 +260,7 @@ func (d *document) absolutePath(root string) string {
 
 // displayPath returns the path to show: the end of a path outside the workspace.
 func (d *document) displayPath() string {
-	if !d.external {
+	if !d.external && !d.savedOutside {
 		return d.path
 	}
 	parts := strings.Split(filepath.ToSlash(d.path), "/")
@@ -209,11 +268,20 @@ func (d *document) displayPath() string {
 }
 
 func (d *document) name() string {
+	if d.untitled {
+		return d.path
+	}
 	return filepath.Base(d.path)
 }
 
 func (d *document) modified() bool {
-	return d.editor != nil && d.editor.Buffer.Modified()
+	if d.editor == nil {
+		return false
+	}
+	if d.untitled {
+		return d.editor.Buffer.Len() > 0
+	}
+	return d.editor.Buffer.Modified()
 }
 
 func (d *document) isMarkdown() bool {

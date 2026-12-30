@@ -7,12 +7,13 @@ import (
 
 // Capabilities are the requests a server declares among those Perch makes.
 type Capabilities struct {
-	Definition      bool
-	References      bool
-	Hover           bool
-	DocumentSymbol  bool
-	WorkspaceSymbol bool
-	Completion      bool
+	Definition         bool
+	References         bool
+	Hover              bool
+	DocumentSymbol     bool
+	WorkspaceSymbol    bool
+	Completion         bool
+	DocumentFormatting bool
 }
 
 // providerCapability reads whether the server offers a protocol provider.
@@ -35,12 +36,13 @@ func (p *providerCapability) UnmarshalJSON(data []byte) error {
 func parseCapabilities(result json.RawMessage) (Capabilities, error) {
 	var wire struct {
 		Capabilities struct {
-			Definition      providerCapability `json:"definitionProvider"`
-			References      providerCapability `json:"referencesProvider"`
-			Hover           providerCapability `json:"hoverProvider"`
-			DocumentSymbol  providerCapability `json:"documentSymbolProvider"`
-			WorkspaceSymbol providerCapability `json:"workspaceSymbolProvider"`
-			Completion      providerCapability `json:"completionProvider"`
+			Definition         providerCapability `json:"definitionProvider"`
+			References         providerCapability `json:"referencesProvider"`
+			Hover              providerCapability `json:"hoverProvider"`
+			DocumentSymbol     providerCapability `json:"documentSymbolProvider"`
+			WorkspaceSymbol    providerCapability `json:"workspaceSymbolProvider"`
+			Completion         providerCapability `json:"completionProvider"`
+			DocumentFormatting providerCapability `json:"documentFormattingProvider"`
 		} `json:"capabilities"`
 	}
 	if err := json.Unmarshal(result, &wire); err != nil {
@@ -48,11 +50,12 @@ func parseCapabilities(result json.RawMessage) (Capabilities, error) {
 	}
 	providers := &wire.Capabilities
 	return Capabilities{
-		Definition:      bool(providers.Definition),
-		References:      bool(providers.References),
-		Hover:           bool(providers.Hover),
-		DocumentSymbol:  bool(providers.DocumentSymbol),
-		WorkspaceSymbol: bool(providers.WorkspaceSymbol),
-		Completion:      bool(providers.Completion),
+		Definition:         bool(providers.Definition),
+		References:         bool(providers.References),
+		Hover:              bool(providers.Hover),
+		DocumentSymbol:     bool(providers.DocumentSymbol),
+		WorkspaceSymbol:    bool(providers.WorkspaceSymbol),
+		Completion:         bool(providers.Completion),
+		DocumentFormatting: bool(providers.DocumentFormatting),
 	}, nil
 }

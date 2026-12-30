@@ -128,6 +128,7 @@ func (a *App) showProjectSymbols() {
 		return
 	}
 	a.hideQuickOpen()
+	a.hideCommandPalette()
 	a.closeOutline()
 	a.closeReferences()
 	a.closeProjectSymbols()

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -424,17 +425,191 @@ func (a *App) startLSPForDocument(d *document) {
 	}()
 }
 
+// detectInsertSpaces checks the leading indentation of up to the first 60 lines
+// and falls back to language defaults when indentation is ambiguous.
+func detectInsertSpaces(snap editor.Snapshot, language string) bool {
+	tabs, spaces := 0, 0
+	limit := min(snap.LineCount(), 60)
+	for i := range limit {
+		line := snap.Line(i)
+		switch {
+		case strings.HasPrefix(line, "\t"):
+			tabs++
+		case strings.HasPrefix(line, "  "):
+			spaces++
+		}
+	}
+	if tabs > spaces {
+		return false
+	}
+	if spaces > tabs {
+		return true
+	}
+	return !strings.EqualFold(language, "go")
+}
+
+// convertTextEdits converts LSP UTF-16 text edits into sorted byte-offset edits
+// ready for a single atomic Buffer.Edit call (so undo restores in one step).
+func convertTextEdits(buf *editor.Buffer, edits []lsp.TextEdit) []editor.Edit {
+	lineCount := buf.LineCount()
+	toOffset := func(p lsp.Position) int {
+		if p.Line < 0 {
+			return 0
+		}
+		if p.Line >= lineCount {
+			return buf.Len()
+		}
+		line := buf.Line(p.Line)
+		col := lsp.ByteColumn(line, max(0, p.Character))
+		return buf.Offset(editor.Pos{Line: p.Line, Col: col})
+	}
+	out := make([]editor.Edit, 0, len(edits))
+	for _, e := range edits {
+		start := toOffset(e.Range.Start)
+		end := toOffset(e.Range.End)
+		if end < start {
+			start, end = end, start
+		}
+		out = append(out, editor.Edit{Start: start, End: end, Text: e.NewText})
+	}
+	slices.SortStableFunc(out, func(a, b editor.Edit) int {
+		if a.Start != b.Start {
+			if a.Start < b.Start {
+				return -1
+			}
+			return 1
+		}
+		if a.End < b.End {
+			return -1
+		}
+		if a.End > b.End {
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
+// formatActiveDocument formats the active code document using Perch's built-in
+// zero-dependency formatters first (Go, JSON), falling back to the language
+// server when available. All edits apply as a single undo step.
+func (a *App) formatActiveDocument() {
+	d := a.activeTextDocument()
+	if d == nil || d.external || d.editor == nil || d.editor.ReadOnly || d.isMarkdown() || d.showsSVGPreview() {
+		return
+	}
+	snap := d.editor.Buffer.Snapshot()
+	src := snap.String()
+	if formatted, handled, err := formatBuiltin(d.languageName(), src, a.settings.TabSize); handled {
+		if err != nil {
+			a.tell(toast{title: locales.FormatFailed(d.name()), detail: err.Error()})
+			return
+		}
+		if formatted == src {
+			a.tell(toast{tone: toneInfo, title: locales.FormatNoChanges()})
+			return
+		}
+		d.editor.Buffer.Edit(minimalReplaceEdit(src, formatted))
+		a.tell(toast{tone: toneInfo, title: locales.FormatDone()})
+		return
+	}
+	if d.untitled {
+		a.tell(toast{tone: toneInfo, title: locales.FormatSaveToUseLSP()})
+		return
+	}
+	file := d.absolutePath(a.root)
+	registry := a.languageRegistry()
+	known, language, supported := registry.Match(file)
+	if !supported {
+		a.tell(toast{tone: toneInfo, title: locales.FormatUnsupported()})
+		return
+	}
+	if !registry.Enabled(known.ID) {
+		a.tell(toast{tone: toneInfo, title: locales.DefinitionTurnedOff(known.Server.Name), detail: locales.DefinitionTurnOnHint()})
+		return
+	}
+	ver := snap.Version()
+	tabSize := a.settings.TabSize
+	if tabSize <= 0 {
+		tabSize = 4
+	}
+	opts := lsp.FormattingOptions{
+		TabSize:      tabSize,
+		InsertSpaces: detectInsertSpaces(snap, language),
+	}
+	pool := a.languagePool()
+	ctx, cancel := context.WithTimeout(context.Background(), explicitCompTimeout)
+
+	go func() {
+		defer cancel()
+		doc := lsp.Document{
+			Path:     file,
+			Language: language,
+			Version:  ver,
+			Text:     src,
+		}
+		edits, err := pool.FormatDocument(ctx, known.Server, doc, opts)
+		a.post(func() {
+			if a.definition.pool == pool {
+				a.closeIdleServersLater()
+			}
+			switch {
+			case errors.Is(err, context.Canceled):
+				return
+			case errors.Is(err, lsp.ErrUnsupported):
+				a.tell(toast{tone: toneInfo, title: locales.FormatNotSupportedByServer(known.Server.Name)})
+				return
+			case errors.Is(err, lsp.ErrServerMissing):
+				a.tell(toast{title: locales.ServerMissing(known.Server.Name), detail: locales.ServerInstall(known.Server.Install)})
+				return
+			case err != nil:
+				slog.Warn("format document", "server", known.Server.Name, "path", d.path, "error", err)
+				a.tell(toast{title: locales.FormatFailed(d.name()), detail: err.Error()})
+				return
+			}
+			if !slices.Contains(a.documents, d) || d.editor == nil || d.editor.Buffer.Version() != ver {
+				return
+			}
+			if len(edits) == 0 {
+				a.tell(toast{tone: toneInfo, title: locales.FormatNoChanges()})
+				return
+			}
+			converted := convertTextEdits(d.editor.Buffer, edits)
+			d.editor.Buffer.Edit(converted...)
+			a.tell(toast{tone: toneInfo, title: locales.FormatDone()})
+		})
+	}()
+}
+
+// restartLSPForDocument stops and restarts the active document's language server.
+func (a *App) restartLSPForDocument(d *document) {
+	if d == nil || d.editor == nil || a.definition.pool == nil {
+		return
+	}
+	file := d.absolutePath(a.root)
+	registry := a.languageRegistry()
+	known, _, supported := registry.Match(file)
+	if !supported {
+		return
+	}
+	a.definition.pool.StopServer(known.Server, file)
+	a.definition.bump()
+	a.startLSPForDocument(d)
+}
+
 func (a *App) openLanguageSettings() {
 	a.showSettings()
 	a.chooseSettingsPage(settingsLanguages)
 }
 
 // statusLSPPill displays the active file's language server state (idle,
-// starting, or live with diagnostic error/warning counts) in the status bar.
+// starting, or live with diagnostic error/warning counts) in the Micro-HUD and
+// opens a compact popover menu on click.
 func (a *App) statusLSPPill(d *document) {
 	if d == nil || d.editor == nil || d.isMarkdown() || d.showsSVGPreview() {
 		return
 	}
+	popoverOpen := ui.NewSignal(false)
 	pillMemo := ui.NewMemoFunc(func() (status struct {
 		supported bool
 		enabled   bool
@@ -473,6 +648,7 @@ func (a *App) statusLSPPill(d *document) {
 			style.Radius(radiusPill),
 			style.NoShrink(true),
 			style.Align(style.Center),
+			ui.Animate(motionMicro),
 			hoverBg(func() style.Color { return a.currentPalette().glassHover }),
 		).Role(ui.RoleButton).Label(func() string { return pillMemo.Get().name }).Tooltip(func() string {
 			st := pillMemo.Get()
@@ -481,12 +657,7 @@ func (a *App) statusLSPPill(d *document) {
 			}
 			return locales.LspClickToStart()
 		}).OnClick(func() {
-			st := pillMemo.Peek()
-			if st.running || !st.enabled {
-				a.openLanguageSettings()
-			} else {
-				a.startLSPForDocument(d)
-			}
+			popoverOpen.Set(!popoverOpen.Peek())
 		})
 		pill.Children(func() {
 			ui.DynamicOn(func() int {
@@ -531,5 +702,93 @@ func (a *App) statusLSPPill(d *document) {
 				}
 			})
 		})
+		ui.Popover(pill, popoverOpen, func(_ ui.Element) {
+			a.lspPopoverView(d, popoverOpen, func() (name string, enabled bool, running bool, starting bool) {
+				st := pillMemo.Get()
+				return st.name, st.enabled, st.running, st.starting
+			})
+		})
+	})
+}
+
+func (a *App) lspPopoverView(d *document, openSig *ui.Signal[bool], stateFn func() (name string, enabled bool, running bool, starting bool)) {
+	popoverItem := func(icon chromeIcon, label string, shortcut string, onClick func()) {
+		btn := ui.ButtonBase().Role(ui.RoleButton).Label(label).Style(
+			style.Width(style.Fill),
+			style.Height(30),
+			style.Padding(0, 10),
+			style.Gap(8),
+			style.Radius(radiusSmall),
+			style.Align(style.Center),
+			style.Justify(style.Start),
+			ui.Animate(motionMicro),
+			hoverBg(func() style.Color { return a.currentPalette().glassHover }),
+		).OnClick(func() {
+			openSig.Set(false)
+			onClick()
+		})
+		btn.Children(func() {
+			chromeIconBound(icon, 12, func() style.Color { return a.currentPalette().muted })
+			ui.Text(label).Style(style.FontSize(smallFontSize), style.Grow(1), style.Shrink(1), style.MaxLines(1))
+			if shortcut != "" {
+				a.keycapView(shortcut)
+			}
+		})
+	}
+	ui.Column().Style(style.Width(236), style.Gap(2), style.Padding(4)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(4, 10, 6, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Text(func() string {
+				name, _, _, _ := stateFn()
+				return name
+			}).Style(style.FontSize(smallFontSize), style.FontWeight(600), style.Grow(1), style.MaxLines(1))
+			ui.Text(func() string {
+				_, enabled, running, starting := stateFn()
+				switch {
+				case !enabled:
+					return locales.LspStatusDisabled()
+				case starting:
+					return locales.LspStatusStarting()
+				case running:
+					return locales.LspStatusRunning()
+				default:
+					return locales.LspStatusReady()
+				}
+			}).Style(style.FontSize(smallFontSize-1), style.TextColor(func() style.Color {
+				_, enabled, running, starting := stateFn()
+				switch {
+				case !enabled:
+					return a.currentPalette().muted
+				case starting:
+					return a.activeAccent()
+				case running:
+					return a.currentPalette().added
+				default:
+					return a.currentPalette().muted
+				}
+			}))
+		})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Margin(0, 4, 2, 4), style.Background(func() style.Color { return a.currentPalette().border.Alpha(0.7) }))
+		if !d.external && !d.editor.ReadOnly {
+			popoverItem(symCode, locales.MenuFormatDocument(), formatDocumentKeys.binding(a.settings).label(), a.formatActiveDocument)
+		}
+		ui.DynamicOn(func() int {
+			_, enabled, running, starting := stateFn()
+			switch {
+			case !enabled || starting:
+				return 0
+			case running:
+				return 2
+			default:
+				return 1
+			}
+		}, func(mode int) {
+			switch mode {
+			case 1:
+				popoverItem(symLSP, locales.LspStartServer(), "", func() { a.startLSPForDocument(d) })
+			case 2:
+				popoverItem(symRefresh, locales.LspRestartServer(), "", func() { a.restartLSPForDocument(d) })
+			}
+		})
+		popoverItem(symSettings, locales.LspOpenSettings(), "", a.openLanguageSettings)
 	})
 }

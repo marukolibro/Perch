@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	headerHeight        float32 = 48
-	sidebarHeaderHeight float32 = 48
-	sidebarFooterHeight float32 = 48
-	pathBarHeight       float32 = 34
-	statusBarHeight     float32 = 28
+	headerHeight        float32 = 42
+	sidebarHeaderHeight float32 = 42
+	sidebarFooterHeight float32 = 44
+	pathBarHeight       float32 = 30
+	statusBarHeight     float32 = 30
 	// controlsGap is the room left between the window's own controls and the
 	// first of Perch's beside them.
 	controlsGap      float32 = 10
@@ -28,17 +28,17 @@ const (
 	smallFontSize  float32 = 12
 	iconFontSize   float32 = 14
 
-	sidebarTabWidth    float32 = 30
-	sidebarTabHeight   float32 = 26
-	sidebarTabIconSize float32 = 14
+	sidebarTabWidth    float32 = 28
+	sidebarTabHeight   float32 = 22
+	sidebarTabIconSize float32 = 13.5
 	// sidebarMarkSize is the dot on the Git button that says files are left
 	// to read, and sidebarMarkInset how far in from the button's corner it sits.
 	sidebarMarkSize   float32 = 7
-	sidebarMarkInset  float32 = 4
-	projectNameHeight float32 = 32
+	sidebarMarkInset  float32 = 3
+	projectNameHeight float32 = 30
 	minSidebarWidth   float32 = 240
 
-	tabHeight   float32 = chromeControlHeight
+	tabHeight   float32 = 28
 	tabIconSize float32 = 13
 	// inactiveTabIconAlpha quiets the icons of the tabs behind the chosen one,
 	// as their names are.
@@ -46,8 +46,7 @@ const (
 	panelMargin          float32 = 8
 	// panelGap is the space the elevated editor island keeps from the sidebar.
 	panelGap float32 = 4
-	// islandTopGap leaves subtle breathing room below the 48px glass header so
-	// each floating island's top shadow renders unclipped.
+	// islandTopGap matches panePadding's top offset under the 42px glass tab bar.
 	islandTopGap float32 = 2
 	// splitIslandHalfGap pads each side of the invisible 1px split divider to
 	// form a 9px translucent glass channel between independent split islands.
@@ -84,7 +83,14 @@ func (a *App) view() {
 		return s.Background(a.currentPalette().sidebar)
 	}))
 	a.toastsView()
-	ui.Show(func() bool { return a.rootSig.Get() == "" }, func() {
+	ui.Dynamic(func() {
+		cfg := a.settingsSig.Get()
+		newUntitledKeys.register(cfg, a.newUntitledDocument)
+	})
+	ui.Show(func() bool {
+		a.docsRevSig.Get()
+		return a.rootSig.Get() == "" && len(a.documents) == 0
+	}, func() {
 		a.welcomeView()
 	}, func() {
 		a.themedBox(a.shellTheme).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -92,7 +98,9 @@ func (a *App) view() {
 				a.themedBox(func() *ui.Theme { return a.currentLook().theme }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.sidebarView)
 			}, func() {
 				a.themedBox(func() *ui.Theme { return a.currentLook().theme }).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.mainView)
-			}).Collapsed(a.sidebarHiddenSig).Limits(ui.SplitLimits{FirstMin: minSidebarWidth}).Style(s.Width(s.Fill), s.Height(s.Fill))
+			}).Collapsed(func() bool {
+				return a.rootSig.Get() == "" || a.sidebarHiddenSig.Get()
+			}).Limits(ui.SplitLimits{FirstMin: minSidebarWidth}).Style(s.Width(s.Fill), s.Height(s.Fill))
 		})
 		a.quickOpenView()
 		a.projectSymbolsView()
@@ -110,6 +118,7 @@ func (a *App) view() {
 		})
 	})
 	a.outlineView()
+	a.commandPaletteView()
 	a.settingsView()
 	a.grainView()
 }
@@ -132,6 +141,24 @@ func (a *App) sidebarView() {
 		a.sidebarContentView()
 		a.sidebarFooterView()
 	})
+}
+
+func intLabel(n int) string {
+	if n < 0 {
+		return "0"
+	}
+	const digits = "0123456789"
+	if n < 10 {
+		return digits[n : n+1]
+	}
+	var buf [12]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = digits[n%10]
+		n /= 10
+	}
+	return string(buf[i:])
 }
 
 // sidebarContentView shows the sidebar's chosen view.
@@ -168,7 +195,7 @@ func (a *App) islandShell(focusedFn func() bool) ui.Element {
 			focused := focusedFn()
 			borderColor := lk.palette.chromeBorder
 			if focused && active {
-				borderColor = lk.palette.accent.Alpha(0.55)
+				borderColor = lk.palette.accent.Alpha(0.46)
 			}
 			base := s.Of(s.Background(lk.palette.background), s.BorderColor(borderColor))
 			if !a.usesVibrancy() {
@@ -240,17 +267,17 @@ func (a *App) quickOpenTriggerView() {
 		s.Justify(s.Start),
 		s.Align(s.Center),
 		s.Dynamic(func() s.Attr { return a.glassWellAttr(hovered.Get()) }),
-	).Role(ui.RoleButton).Label(locales.GoToFile()).OnHover(hovered.Set).OnClick(a.showQuickOpen)
+	).Role(ui.RoleButton).Label(locales.MenuCommandPalette()).OnHover(hovered.Set).OnClick(a.showCommandPalette)
 	pill.Children(func() {
 		chromeIconBound(symSearch, 13, func() s.Color { return a.vibrancyInk(hovered.Get()) })
-		ui.Text(locales.QuickOpenHint()).Style(
+		ui.Text(locales.CommandPaletteHint()).Style(
 			s.FontSize(smallFontSize),
 			s.TextColor(func() s.Color { return a.vibrancyInk(hovered.Get()) }),
 			s.SingleLine(true),
 			s.Shrink(1),
 		)
 		ui.Spacer()
-		keyFn := func() string { return goToFileKeys.binding(a.settingsSig.Get()).label() }
+		keyFn := func() string { return commandPaletteKeys.binding(a.settingsSig.Get()).label() }
 		ui.Show(func() bool { return keyFn() != "" }, func() {
 			ui.Text(keyFn).Style(
 				s.Font("monospace"),
@@ -439,15 +466,47 @@ func (a *App) fileTreeView() {
 	}
 	rootsMemo := ui.NewMemoFunc(func() []string {
 		a.treeVersion.Get()
+		a.files.openSig.Get()
+		a.files.revSig.Get()
 		if a.rootSig.Get() == "" {
 			return nil
 		}
-		return slicesCloneStrings(a.childPaths("."))
+		roots := slicesCloneStrings(a.childPaths("."))
+		if dir, ok := a.inlineCreateDir(); ok && dir == "." {
+			out := make([]string, 0, len(roots)+1)
+			out = append(out, inlineCreateItem)
+			out = append(out, roots...)
+			return out
+		}
+		return roots
 	}, nil)
+	ui.Watch(a.sidebarTabSig.Get, func(tab int, _ int) {
+		if tab != sidebarFiles && a.files.open && a.files.action != fileActionTrash {
+			a.cancelFileEdit()
+		}
+	})
 	a.themedBox(treeTheme).Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		ui.Show(func() bool {
+			a.files.revSig.Get()
+			return a.files.openSig.Get() && a.files.action != fileActionTrash && a.files.failureSig.Get() != ""
+		}, func() {
+			ui.Box().Style(
+				s.Width(s.Fill),
+				s.Margin(2, treeRowInset, 4, treeRowInset),
+				s.Padding(5, 8),
+				s.Radius(radiusSmall),
+				s.Background(func() s.Color { return a.currentPalette().danger.Alpha(0.10) }),
+			).Children(func() {
+				ui.Text(a.files.failureSig).Style(
+					s.FontSize(smallFontSize-1),
+					s.TextColor(func() s.Color { return a.currentPalette().danger }),
+					s.MaxLines(2),
+				)
+			})
+		})
 		tree := ui.Tree(rootsMemo, func(item string) string { return item }, a.treeChildPaths, func(item string, r ui.TreeRow) {
 			a.treeRowView(item, r)
-		}).Expanded(a.treeExpanded).Select(a.treeSelected).Label(locales.TabFiles())
+		}).Expanded(a.treeExpanded).Select(a.treeSelected).MoveAnimation(motionTree).Label(locales.TabFiles())
 		ui.Watch(func() int {
 			a.treeVersion.Get()
 			return len(rootsMemo.Get())
@@ -457,6 +516,9 @@ func (a *App) fileTreeView() {
 			}
 		})
 		tree.OnActivate(func(item string) {
+			if item == inlineCreateItem || a.isRenamingItem(item) {
+				return
+			}
 			if a.entries[item].IsDir {
 				if a.treeExpanded.Has(item) {
 					a.treeExpanded.Delete(item)
@@ -475,7 +537,7 @@ func (a *App) fileTreeView() {
 				return nil
 			}
 			item := a.visibleTreePathAt(rows[0])
-			if item == "" || a.entries[item].IsDir {
+			if item == "" || item == inlineCreateItem || a.entries[item].IsDir {
 				return nil
 			}
 			return paneDropPayload{relPath: item}
@@ -483,7 +545,7 @@ func (a *App) fileTreeView() {
 			a.fileMenu(m, ".")
 		})
 		ui.Watch(a.treeSelected.Get, func(item string, _ string) {
-			if item == "" || a.entries[item].IsDir {
+			if item == "" || item == inlineCreateItem || a.isRenamingItem(item) || a.entries[item].IsDir {
 				return
 			}
 			if a.pendingReveal != "" {
@@ -526,10 +588,18 @@ func slicesCloneStrings(in []string) []string {
 // treeChildPaths gives the tree a folder's children (empty non-nil slice for
 // an empty folder so its disclosure arrow remains), and nil for a file.
 func (a *App) treeChildPaths(item string) []string {
-	if !a.entries[item].IsDir {
+	if item == inlineCreateItem || !a.entries[item].IsDir {
 		return nil
 	}
+	a.files.openSig.Get()
+	a.files.revSig.Get()
 	children := a.childPaths(item)
+	if dir, ok := a.inlineCreateDir(); ok && dir == item {
+		out := make([]string, 0, len(children)+1)
+		out = append(out, inlineCreateItem)
+		out = append(out, children...)
+		return out
+	}
 	if len(children) == 0 {
 		return []string{}
 	}
@@ -580,30 +650,53 @@ func (a *App) treeRowFor(item string) int {
 
 // treeRowView builds one row of the tree.
 func (a *App) treeRowView(item string, r ui.TreeRow) {
+	if item == inlineCreateItem {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
+			icon := symFilePlus
+			if a.files.action == fileActionNewFolder {
+				icon = symFolderPlus
+			}
+			chromeIconBound(icon, 13.5, a.activeAccent)
+			a.inlineFileNameInput()
+		})
+		return
+	}
 	entry := a.entries[item]
 	r.Element().ContextMenu(func(m *ui.Menu) {
 		a.fileMenu(m, item)
 	})
+	renamingFn := func() bool {
+		a.files.openSig.Get()
+		a.files.revSig.Get()
+		return a.isRenamingItem(item)
+	}
 	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Gap(7), s.Align(s.Center)).Children(func() {
 		a.treeIconView(item, entry.IsDir)
-		ui.Text(entry.Name).Style(
-			s.MaxLines(1),
-			s.Shrink(1),
-			s.TextColor(func() s.Color {
-				a.ignoreVersion.Get()
-				a.gitStatusVersion.Get()
-				colors := a.currentPalette()
-				if color, changed := a.treeNameColor(item); changed {
-					return color
-				}
-				if a.treeRowIgnored(item) {
-					return colors.muted.Alpha(ignoredRowAlpha)
-				}
-				return colors.text
-			}),
-		)
-		a.treeStatusView(item, entry.IsDir)
+		ui.Show(renamingFn, func() {
+			a.inlineFileNameInput()
+		}, func() {
+			ui.Text(entry.Name).Style(
+				s.MaxLines(1),
+				s.Shrink(1),
+				s.TextColor(func() s.Color {
+					a.ignoreVersion.Get()
+					a.gitStatusVersion.Get()
+					colors := a.currentPalette()
+					if color, changed := a.treeNameColor(item); changed {
+						return color
+					}
+					if a.treeRowIgnored(item) {
+						return colors.muted.Alpha(ignoredRowAlpha)
+					}
+					return colors.text
+				}),
+			)
+			a.treeStatusView(item, entry.IsDir)
+		})
 	}).OnClick(func() {
+		if a.isRenamingItem(item) {
+			return
+		}
 		a.treeSelected.Set(item)
 		if entry.IsDir {
 			r.Toggle()
@@ -628,6 +721,7 @@ func (a *App) chooseTab(index int) {
 // mainView anchors the unified 48px Liquid Glass tab bar aligned with the
 // sidebar header, and floats one or more independent rounded islands below it.
 func (a *App) mainView() {
+	a.windowShortcuts()
 	a.tabShortcuts()
 	a.paneShortcuts()
 	wrap := ui.Column().Style(
@@ -709,15 +803,18 @@ func (a *App) singleIslandContentView(d *document) {
 		return
 	}
 	a.pathBarView(d)
+	a.scratchLanguageBarView(d)
 	a.conflictView(d)
-	a.documentView(d)
-	a.statusView(d)
+	ui.Box().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+		a.documentView(d)
+		a.floatingStatusHUD(d)
+	})
 }
 
-// tabsView is the unified 48px Liquid Glass header aligned horizontally with
-// the sidebar header: sidebar toggle (when collapsed), the tabs of the one
-// island while the editor is not split (each island has its own strip once it
-// is), and the contextual mode and split controls.
+// tabsView is the compact 42px Liquid Glass header aligned horizontally with
+// the sidebar header: sidebar toggle (when collapsed), horizontal pill tabs
+// while single-pane (each island owns its strip once split), and the
+// contextual mode and split controls.
 func (a *App) tabsView() {
 	c := ui.Current()
 	header := ui.Row().Style(
@@ -741,7 +838,9 @@ func (a *App) tabsView() {
 		s.Align(s.Center),
 	).DragWindow()
 	header.Children(func() {
-		ui.Show(a.sidebarHiddenSig.Get, a.showSidebarButtonView)
+		ui.Show(func() bool {
+			return a.rootSig.Get() != "" && a.sidebarHiddenSig.Get()
+		}, a.showSidebarButtonView)
 		ui.DynamicOn(func() struct {
 			split  bool
 			rootID uint64
@@ -793,9 +892,10 @@ func (a *App) zoomedBadgeView() {
 func (a *App) navCapsuleButton(ico chromeIcon, label string, enabledFn func() bool, onClick func()) {
 	hovered := ui.NewSignal(false)
 	btn := ui.ButtonBase().Style(
-		s.Width(26), s.Height(26),
+		s.Width(22), s.Height(22),
 		s.Align(s.Center), s.Justify(s.Center),
-		s.Radius(13),
+		s.Radius(11),
+		ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr {
 			if enabledFn() && hovered.Get() {
 				return s.Background(a.currentPalette().glassHover)
@@ -889,11 +989,12 @@ func (a *App) modePillSwitcher(current *ui.Signal[int], set func(int), options [
 			hovered := ui.NewSignal(false)
 			activeFn := func() bool { return current.Get() == opt.value }
 			btn := ui.ButtonBase().Key(opt.label).Style(
-				s.Height(26),
+				s.Height(chromeControlHeight-6),
 				s.Padding(0, 9),
-				s.Radius(13),
+				s.Radius((chromeControlHeight-6)/2),
 				s.Align(s.Center),
 				s.Justify(s.Center),
+				ui.Animate(motionMicro),
 				s.Dynamic(func() s.Attr {
 					switch {
 					case activeFn():
@@ -1031,6 +1132,7 @@ func (a *App) pathBarView(d *document) {
 					a.pathBarButton(symOutline, locales.GoToSymbol(), func() bool { return false }, a.showOutline)
 				})
 			}
+			a.inlineDiffTogglePill(d)
 			a.gitButtonsView(d)
 		})
 	})
@@ -1099,6 +1201,16 @@ func (a *App) documentView(d *document) {
 		a.definition.revSig.Get()
 		a.syncDiagnostics(d)
 	})
+	ui.Effect(func() {
+		d.inlineDiffSig.Get()
+		d.diffBaseSig.Get()
+		a.settingsSig.Get()
+		if d.editor == nil {
+			return
+		}
+		d.editor.Version()
+		a.syncInlineDiffBlocks(d)
+	})
 	ui.DynamicOn(d.markdownViewSig.Get, func(mode int) {
 		switch {
 		case d.isRasterImage():
@@ -1165,7 +1277,7 @@ func (a *App) markdownRenderedPane(d *document, previewScroll *ui.ScrollState) {
 	ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
 		ui.ScrollView().TrackScroll(previewScroll).Style(
 			s.Width(s.Fill), s.Height(s.Fill),
-			s.Padding(readingPadTop, readingPadSide),
+			s.Padding(readingPadTop, readingPadSide, 56, readingPadSide),
 			s.Align(s.Center),
 		).Children(func() {
 			ui.DynamicOn(func() *markdown.Theme { return a.currentLook().markdown }, func(theme *markdown.Theme) {
@@ -1206,17 +1318,29 @@ func (a *App) markdownSplitIslandsView(d *document) {
 						a.definition.revSig.Get()
 						a.syncDiagnostics(d)
 					})
+					ui.Effect(func() {
+						d.inlineDiffSig.Get()
+						d.diffBaseSig.Get()
+						a.settingsSig.Get()
+						if d.editor == nil {
+							return
+						}
+						d.editor.Version()
+						a.syncInlineDiffBlocks(d)
+					})
 					a.pathBarView(d)
 					a.conflictView(d)
-					ui.Effect(func() {
-						a.currentLook()
-						d.editor.Version()
-						d.editor.Selections()
-						a.markCaretWord(d.editor)
+					ui.Box().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+						ui.Effect(func() {
+							a.currentLook()
+							d.editor.Version()
+							d.editor.Selections()
+							a.markCaretWord(d.editor)
+						})
+						el := a.codeView(d.editor, &d.focusEl)
+						a.watchPendingScroll(el, d.editor, &d.scrollPending, &d.restoredScroll)
+						a.floatingStatusHUD(d)
 					})
-					el := a.codeView(d.editor, &d.focusEl)
-					a.watchPendingScroll(el, d.editor, &d.scrollPending, &d.restoredScroll)
-					a.statusView(d)
 				})
 			})
 		}, func() {
@@ -1227,8 +1351,10 @@ func (a *App) markdownSplitIslandsView(d *document) {
 			).Children(func() {
 				a.islandView(func() bool { return false }, func() {
 					a.markdownPreviewHeaderView(d)
-					a.markdownRenderedPane(d, a.activePreviewScroll(d))
-					a.otherStatusView(d, func() bool { return true })
+					ui.Box().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+						a.markdownRenderedPane(d, a.activePreviewScroll(d))
+						a.otherStatusView(d, func() bool { return true })
+					})
 				})
 			})
 		}).Style(s.Width(s.Fill), s.Height(s.Fill))
@@ -1246,17 +1372,11 @@ func (a *App) markdownPreviewHeaderView(d *document) {
 		s.BorderColor(func() s.Color { return a.currentPalette().border }),
 		s.BorderWidth(0, 0, 1, 0),
 	).Children(func() {
-		chromeIconBound(symBook, 13, func() s.Color { return a.currentPalette().muted })
+		chromeIconBound(symBook, 12, func() s.Color { return a.currentPalette().muted })
 		ui.Text(func() string { return d.name() }).Style(
 			s.FontSize(smallFontSize), s.FontWeight(500),
 			s.TextColor(func() s.Color { return a.currentPalette().muted }),
 			s.MaxLines(1), s.Shrink(1),
-		)
-		ui.Spacer()
-		ui.Text(locales.MarkdownPreview()).Style(
-			s.FontSize(smallFontSize-1),
-			s.TextColor(func() s.Color { return a.currentPalette().muted }),
-			s.NoShrink(true),
 		)
 	})
 }
@@ -1281,18 +1401,25 @@ func (a *App) markdownSplitView(d *document) {
 	}).Style(s.Grow(1), s.Width(s.Fill))
 }
 
-// codeView shows an editor with the current settings and Liquid Glass overlays.
+// codeView shows an editor with the current settings, optional minimap, and Liquid Glass overlays.
 func (a *App) codeView(state *editor.State, focusEl *ui.Element) ui.Element {
 	a.attachEditorOverlays(state)
+	a.applyEditorSettings(state)
 	state.NoScrollPastEnd = fitsInView(state)
-	el := editor.View(state).Style(s.Grow(1), s.Width(s.Fill))
-	if focusEl != nil {
-		el.Ref(focusEl)
-	}
-	if d := a.documentOfEditor(state); d != nil && d.focusPending {
-		d.focusPending = false
-		el.AutoFocus()
-	}
+	var el ui.Element
+	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		el = editor.View(state).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(s.Fill))
+		if focusEl != nil {
+			el.Ref(focusEl)
+		}
+		if d := a.documentOfEditor(state); d != nil && d.focusPending {
+			d.focusPending = false
+			el.AutoFocus()
+		}
+		ui.Show(func() bool { return a.settingsSig.Get().Minimap }, func() {
+			editor.Minimap(state).Style(s.Width(76), s.Height(s.Fill), s.NoShrink(true))
+		})
+	})
 	ui.Effect(func() {
 		a.settingsSig.Get()
 		state.Theme = a.currentLook().code
@@ -1312,95 +1439,94 @@ func (a *App) documentOfEditor(state *editor.State) *document {
 	return nil
 }
 
-func (a *App) statusView(d *document) {
+// floatingStatusHUD replaces the full-width bottom status bar with a quiet
+// frosted glass Micro-HUD pill anchored to the bottom-right of the sheet.
+func (a *App) floatingStatusHUD(d *document) {
+	ui.Row().Style(
+		s.Position(s.Absolute),
+		s.Right(14),
+		s.Bottom(12),
+		s.Height(statusBarHeight),
+		s.NoShrink(true),
+		s.Gap(8),
+		s.Padding(0, 12),
+		s.Align(s.Center),
+		s.Dynamic(a.floatingHUDAttr),
+	).MaterialFunc(a.floatingHUDMaterial).Children(func() {
+		a.statusHUDContents(d)
+	})
+}
+
+func (a *App) statusHUDContents(d *document) {
 	item := func(textFn func() string) {
 		ui.Text(textFn).Style(s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
 	imageModeFn := func() bool {
 		return d.isRasterImage() || (d.isSVG() && d.markdownViewSig.Get() == markdownPreview)
 	}
-	ui.Row().Style(
-		s.Width(s.Fill),
-		s.Height(statusBarHeight),
-		s.NoShrink(true),
-		s.Gap(10),
-		s.Padding(0, 12),
-		s.Align(s.Center),
-		s.BorderColor(func() s.Color { return a.currentPalette().border }),
-		s.BorderWidth(1, 0, 0, 0),
-	).Children(func() {
-		ui.Show(imageModeFn, func() {
-			a.statusGitPill()
-			ui.Spacer()
-			item(func() string {
-				d.imageRevSig.Get()
-				if d.isSVG() && d.editor != nil {
-					d.editor.Version()
-					_, _ = d.svgPicture()
-				}
-				if d.image == nil {
-					return ""
-				}
-				return d.image.status()
-			})
-		}, func() {
-			if d.editor == nil {
-				return
-			}
-			modifiedFn := func() bool {
+	ui.Show(imageModeFn, func() {
+		a.statusGitPill()
+		item(func() string {
+			d.imageRevSig.Get()
+			if d.isSVG() && d.editor != nil {
 				d.editor.Version()
-				return d.modified()
+				_, _ = d.svgPicture()
 			}
-			ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Box().Style(
-					s.Width(6), s.Height(6), s.Radius(3),
-					s.Background(func() s.Color {
-						if modifiedFn() {
-							return a.currentPalette().warning
-						}
-						return a.currentPalette().added
-					}),
-				)
-				item(func() string {
-					if modifiedFn() {
-						return locales.StatusEdited()
-					}
-					return locales.StatusSaved()
-				})
-			})
-			a.statusGitPill()
-			a.statusLSPPill(d)
-			ui.Show(func() bool {
-				a.definition.revSig.Get()
-				return a.definition.pending
-			}, func() {
-				item(locales.FindingDefinition)
-			})
-			ui.Spacer()
-			posBtn := ui.ButtonBase().Style(
-				s.Height(20), s.Padding(0, 6), s.Radius(radiusPill),
-				s.Align(s.Center), s.Justify(s.Center),
-				hoverBg(func() s.Color { return a.currentPalette().glassHover }),
-			).Role(ui.RoleButton).Label(locales.MenuGoToLine()).OnClick(a.showGoToLine)
-			posBtn.Children(func() {
-				item(func() string {
-					pos := d.editor.CursorPos()
-					return locales.CursorPosition(pos.Line+1, pos.Col+1)
-				})
-			})
-			item(func() string {
-				d.editor.Version()
-				return locales.LineCount(d.editor.Buffer.LineCount())
-			})
-			a.statusWrapPill()
-			ui.Text(func() string {
-				d.pathSig.Get()
-				if l := d.editor.Buffer.Language(); l != nil {
-					return l.Name
-				}
-				return locales.PlainText()
-			}).Style(s.FontSize(smallFontSize-1), s.FontWeight(500), s.TextColor(func() s.Color { return a.currentPalette().text }))
+			if d.image == nil {
+				return ""
+			}
+			return d.image.status()
 		})
+	}, func() {
+		if d.editor == nil {
+			return
+		}
+		modifiedFn := func() bool {
+			d.editor.Version()
+			return d.modified()
+		}
+		ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Box().Style(
+				s.Width(6), s.Height(6), s.Radius(3),
+				s.Background(func() s.Color {
+					if modifiedFn() {
+						return a.currentPalette().warning
+					}
+					return a.currentPalette().added
+				}),
+			)
+			item(func() string {
+				if modifiedFn() {
+					return locales.StatusEdited()
+				}
+				return locales.StatusSaved()
+			})
+		})
+		a.statusGitPill()
+		a.statusLSPPill(d)
+		ui.Show(func() bool {
+			a.definition.revSig.Get()
+			return a.definition.pending
+		}, func() {
+			item(locales.FindingDefinition)
+		})
+		posBtn := ui.ButtonBase().Style(
+			s.Height(20), s.Padding(0, 6), s.Radius(radiusPill),
+			s.Align(s.Center), s.Justify(s.Center),
+			hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+		).Role(ui.RoleButton).Label(locales.MenuGoToLine()).OnClick(a.showGoToLine)
+		posBtn.Children(func() {
+			item(func() string {
+				pos := d.editor.CursorPos()
+				return locales.CursorPosition(pos.Line+1, pos.Col+1)
+			})
+		})
+		item(func() string {
+			d.editor.Version()
+			return locales.LineCount(d.editor.Buffer.LineCount())
+		})
+		a.statusWrapPill()
+		a.statusLanguagePill(d)
 	})
 }
 
@@ -1498,6 +1624,10 @@ func (a *App) closeTabAlert() {
 			d := a.closingDocument
 			a.closingDocument = nil
 			if d == nil {
+				return
+			}
+			if d.untitled {
+				a.promptSaveUntitled(d, true)
 				return
 			}
 			if err := a.save(d); err != nil {

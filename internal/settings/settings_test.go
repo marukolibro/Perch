@@ -10,7 +10,8 @@ import (
 func TestSettingsSurviveARestart(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "nested", "settings.json")
 	want := Settings{
-		Appearance: AppearanceDark, Theme: ThemePaper, Material: MaterialSidebar, FontSize: 16, TabSize: 2, WordWrap: true,
+		Appearance: AppearanceDark, Theme: ThemeEditorial, Accent: AccentIndigo, Material: MaterialSidebar,
+		FontSize: 16, TabSize: 2, WordWrap: true, SmoothCaret: true, BracketColors: true, Minimap: true,
 		MarkdownView: MarkdownSource, DiffLayout: DiffSplit,
 	}
 	if err := Save(file, want); err != nil {
@@ -32,7 +33,7 @@ func TestLoadKeepsWhatItCanUse(t *testing.T) {
 	}
 
 	file := filepath.Join(dir, "settings.json")
-	text := `{"appearance":"neon","theme":"grokbot","material":"acrylic","fontSize":99,"tabSize":3,"wordWrap":true,"diffLayout":"split"}`
+	text := `{"appearance":"neon","theme":"grokbot","accent":"ultra","material":"acrylic","fontSize":99,"tabSize":3,"wordWrap":true,"diffLayout":"split"}`
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +42,16 @@ func TestLoadKeepsWhatItCanUse(t *testing.T) {
 	want.DiffLayout = DiffSplit
 	if got, err := Load(file); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("loaded %+v, %v; want %+v", got, err, want)
+	}
+
+	legacy := `{"theme":"paper"}`
+	if err := os.WriteFile(file, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantLegacy := Default()
+	wantLegacy.Theme = ThemeEditorial
+	if got, err := Load(file); err != nil || !reflect.DeepEqual(got, wantLegacy) {
+		t.Errorf("legacy paper loaded %+v, %v; want %+v", got, err, wantLegacy)
 	}
 
 	if err := os.WriteFile(file, []byte("{broken"), 0o644); err != nil {

@@ -25,10 +25,10 @@ func TestVibrancyAndMaterialMapping(t *testing.T) {
 	if vibrancyFor(settings.MaterialSolid) != mygo.VibrancyNone {
 		t.Fatalf("MaterialSolid -> %v", vibrancyFor(settings.MaterialSolid))
 	}
-	if vibrancyTintFor(settings.ThemePerch, settings.MaterialSolid) != "" {
+	if vibrancyTintFor(settings.ThemeAlabaster, settings.MaterialSolid) != "" {
 		t.Error("solid material should not emit glass tint")
 	}
-	if vibrancyTintFor(settings.ThemeWarm, settings.MaterialGlass) == "" {
+	if vibrancyTintFor(settings.ThemeEditorial, settings.MaterialGlass) == "" {
 		t.Error("glass material should emit adaptive vibrancy tint")
 	}
 
@@ -136,6 +136,7 @@ func TestMarkdownThreeModesAndTOCAnchorJump(t *testing.T) {
 
 	// Internal #anchor link jumps in-place without leaving Preview.
 	d.setMarkdownView(markdownPreview)
+	tester.Frame()
 	a.openLink(d, "#architecture")
 	if got := d.markdownOptions.Anchor(); got != "architecture" {
 		t.Fatalf("openLink #architecture: anchor=%q", got)
@@ -280,7 +281,7 @@ func TestLiquidGlassShellIsTransparentAndControlsUniform(t *testing.T) {
 	}{
 		{"sidebar empty area", 120, 420, 0},
 		{"split boundary", int(a.sidebarWidth), 420, 0},
-		{"top glass tab bar", 900, 12, 0},
+		{"tab bar empty area", 900, 12, 0},
 		// Stage margins stay transparent to native glass, receiving only the
 		// floating editor island's soft drop shadow.
 		{"bottom stage margin", int(a.sidebarWidth) + 120, 717, 24},
@@ -343,7 +344,7 @@ func TestLiquidGlassShellIsTransparentAndControlsUniform(t *testing.T) {
 	if !ok {
 		t.Fatalf("SplitRight button not found")
 	}
-	quickBtn, ok := tester.Find(locales.GoToFile())
+	quickBtn, ok := tester.Find(locales.MenuCommandPalette())
 	if !ok {
 		t.Fatalf("QuickOpen button not found")
 	}
@@ -354,9 +355,8 @@ func TestLiquidGlassShellIsTransparentAndControlsUniform(t *testing.T) {
 	if hideBtn.W != chromeControlHeight || hideBtn.H != chromeControlHeight {
 		t.Errorf("HideSidebar bounds = %+v, want %.0fx%.0f", hideBtn, chromeControlHeight, chromeControlHeight)
 	}
-	// HideSidebar and SplitRight buttons both sit directly at the unified 32px height.
 	if hideBtn.Y != splitBtn.Y || splitBtn.H != chromeControlHeight {
-		t.Errorf("top bar vertical alignment mismatch: HideSidebar=%+v vs SplitRight=%+v", hideBtn, splitBtn)
+		t.Errorf("header mismatch: HideSidebar.Y=%.1f vs SplitRight.Y=%.1f (height=%.1f, want %.1f)", hideBtn.Y, splitBtn.Y, splitBtn.H, chromeControlHeight)
 	}
 	if quickBtn.H != chromeControlHeight {
 		t.Errorf("QuickOpen height = %.1f, want %.1f", quickBtn.H, chromeControlHeight)

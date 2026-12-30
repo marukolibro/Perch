@@ -2518,40 +2518,196 @@ func (msgs Messages) SettingColorMode() string {
 	return Catalog.Format(msgs.locale, "settingColorMode", nil)
 }
 
-// ThemePerchAbout says "Obsidian glass with sapphire accent"
+// ThemeAlabasterAbout says "Optical clarity"
 // in the language the app shows.
-func ThemePerchAbout() string {
-	return Catalog.Say("themePerchAbout", nil)
+func ThemeAlabasterAbout() string {
+	return Catalog.Say("themeAlabasterAbout", nil)
 }
 
-// ThemePerchAbout says "Obsidian glass with sapphire accent"
+// ThemeAlabasterAbout says "Optical clarity"
 // in the language of msgs.
-func (msgs Messages) ThemePerchAbout() string {
-	return Catalog.Format(msgs.locale, "themePerchAbout", nil)
+func (msgs Messages) ThemeAlabasterAbout() string {
+	return Catalog.Format(msgs.locale, "themeAlabasterAbout", nil)
 }
 
-// ThemePaperAbout says "Neutral sheet with a fine grain"
+// ThemeEditorialAbout says "Warm book paper"
 // in the language the app shows.
-func ThemePaperAbout() string {
-	return Catalog.Say("themePaperAbout", nil)
+func ThemeEditorialAbout() string {
+	return Catalog.Say("themeEditorialAbout", nil)
 }
 
-// ThemePaperAbout says "Neutral sheet with a fine grain"
+// ThemeEditorialAbout says "Warm book paper"
 // in the language of msgs.
-func (msgs Messages) ThemePaperAbout() string {
-	return Catalog.Format(msgs.locale, "themePaperAbout", nil)
+func (msgs Messages) ThemeEditorialAbout() string {
+	return Catalog.Format(msgs.locale, "themeEditorialAbout", nil)
 }
 
-// ThemeWarmAbout says "Warm paper and graphite"
+// ThemeNordicAbout says "Cool frost blue"
 // in the language the app shows.
-func ThemeWarmAbout() string {
-	return Catalog.Say("themeWarmAbout", nil)
+func ThemeNordicAbout() string {
+	return Catalog.Say("themeNordicAbout", nil)
 }
 
-// ThemeWarmAbout says "Warm paper and graphite"
+// ThemeNordicAbout says "Cool frost blue"
 // in the language of msgs.
-func (msgs Messages) ThemeWarmAbout() string {
-	return Catalog.Format(msgs.locale, "themeWarmAbout", nil)
+func (msgs Messages) ThemeNordicAbout() string {
+	return Catalog.Format(msgs.locale, "themeNordicAbout", nil)
+}
+
+// ThemeRoseAbout says "Soft rose mist"
+// in the language the app shows.
+func ThemeRoseAbout() string {
+	return Catalog.Say("themeRoseAbout", nil)
+}
+
+// ThemeRoseAbout says "Soft rose mist"
+// in the language of msgs.
+func (msgs Messages) ThemeRoseAbout() string {
+	return Catalog.Format(msgs.locale, "themeRoseAbout", nil)
+}
+
+// ThemeMatchaAbout says "Muted moss green"
+// in the language the app shows.
+func ThemeMatchaAbout() string {
+	return Catalog.Say("themeMatchaAbout", nil)
+}
+
+// ThemeMatchaAbout says "Muted moss green"
+// in the language of msgs.
+func (msgs Messages) ThemeMatchaAbout() string {
+	return Catalog.Format(msgs.locale, "themeMatchaAbout", nil)
+}
+
+// ThemeNoirAbout says "High-contrast mono"
+// in the language the app shows.
+func ThemeNoirAbout() string {
+	return Catalog.Say("themeNoirAbout", nil)
+}
+
+// ThemeNoirAbout says "High-contrast mono"
+// in the language of msgs.
+func (msgs Messages) ThemeNoirAbout() string {
+	return Catalog.Format(msgs.locale, "themeNoirAbout", nil)
+}
+
+// SettingAccent says "Accent color"
+// in the language the app shows.
+func SettingAccent() string {
+	return Catalog.Say("settingAccent", nil)
+}
+
+// SettingAccent says "Accent color"
+// in the language of msgs.
+func (msgs Messages) SettingAccent() string {
+	return Catalog.Format(msgs.locale, "settingAccent", nil)
+}
+
+// SettingAccentDetail says "Overrides selection, caret, and primary buttons"
+// in the language the app shows.
+func SettingAccentDetail() string {
+	return Catalog.Say("settingAccentDetail", nil)
+}
+
+// SettingAccentDetail says "Overrides selection, caret, and primary buttons"
+// in the language of msgs.
+func (msgs Messages) SettingAccentDetail() string {
+	return Catalog.Format(msgs.locale, "settingAccentDetail", nil)
+}
+
+// AccentAuto says "Theme default"
+// in the language the app shows.
+func AccentAuto() string {
+	return Catalog.Say("accentAuto", nil)
+}
+
+// AccentAuto says "Theme default"
+// in the language of msgs.
+func (msgs Messages) AccentAuto() string {
+	return Catalog.Format(msgs.locale, "accentAuto", nil)
+}
+
+// AccentBlue says "Blue"
+// in the language the app shows.
+func AccentBlue() string {
+	return Catalog.Say("accentBlue", nil)
+}
+
+// AccentBlue says "Blue"
+// in the language of msgs.
+func (msgs Messages) AccentBlue() string {
+	return Catalog.Format(msgs.locale, "accentBlue", nil)
+}
+
+// AccentIndigo says "Indigo"
+// in the language the app shows.
+func AccentIndigo() string {
+	return Catalog.Say("accentIndigo", nil)
+}
+
+// AccentIndigo says "Indigo"
+// in the language of msgs.
+func (msgs Messages) AccentIndigo() string {
+	return Catalog.Format(msgs.locale, "accentIndigo", nil)
+}
+
+// AccentEmerald says "Emerald"
+// in the language the app shows.
+func AccentEmerald() string {
+	return Catalog.Say("accentEmerald", nil)
+}
+
+// AccentEmerald says "Emerald"
+// in the language of msgs.
+func (msgs Messages) AccentEmerald() string {
+	return Catalog.Format(msgs.locale, "accentEmerald", nil)
+}
+
+// AccentAmber says "Amber"
+// in the language the app shows.
+func AccentAmber() string {
+	return Catalog.Say("accentAmber", nil)
+}
+
+// AccentAmber says "Amber"
+// in the language of msgs.
+func (msgs Messages) AccentAmber() string {
+	return Catalog.Format(msgs.locale, "accentAmber", nil)
+}
+
+// AccentRose says "Rose"
+// in the language the app shows.
+func AccentRose() string {
+	return Catalog.Say("accentRose", nil)
+}
+
+// AccentRose says "Rose"
+// in the language of msgs.
+func (msgs Messages) AccentRose() string {
+	return Catalog.Format(msgs.locale, "accentRose", nil)
+}
+
+// AccentSlate says "Slate"
+// in the language the app shows.
+func AccentSlate() string {
+	return Catalog.Say("accentSlate", nil)
+}
+
+// AccentSlate says "Slate"
+// in the language of msgs.
+func (msgs Messages) AccentSlate() string {
+	return Catalog.Format(msgs.locale, "accentSlate", nil)
+}
+
+// ThemeGalleryHint says "6 dual-mode presets"
+// in the language the app shows.
+func ThemeGalleryHint() string {
+	return Catalog.Say("themeGalleryHint", nil)
+}
+
+// ThemeGalleryHint says "6 dual-mode presets"
+// in the language of msgs.
+func (msgs Messages) ThemeGalleryHint() string {
+	return Catalog.Format(msgs.locale, "themeGalleryHint", nil)
 }
 
 // ClearSearch says "Clear Search"
@@ -5048,4 +5204,1084 @@ func UpdateCheckNow() string {
 // in the language of msgs.
 func (msgs Messages) UpdateCheckNow() string {
 	return Catalog.Format(msgs.locale, "updateCheckNow", nil)
+}
+
+// SettingSmoothCaret says "Smooth caret"
+// in the language the app shows.
+func SettingSmoothCaret() string {
+	return Catalog.Say("settingSmoothCaret", nil)
+}
+
+// SettingSmoothCaret says "Smooth caret"
+// in the language of msgs.
+func (msgs Messages) SettingSmoothCaret() string {
+	return Catalog.Format(msgs.locale, "settingSmoothCaret", nil)
+}
+
+// SettingSmoothCaretDetail says "Animate caret movement between lines and columns"
+// in the language the app shows.
+func SettingSmoothCaretDetail() string {
+	return Catalog.Say("settingSmoothCaretDetail", nil)
+}
+
+// SettingSmoothCaretDetail says "Animate caret movement between lines and columns"
+// in the language of msgs.
+func (msgs Messages) SettingSmoothCaretDetail() string {
+	return Catalog.Format(msgs.locale, "settingSmoothCaretDetail", nil)
+}
+
+// SettingBracketColors says "Colorize matching brackets"
+// in the language the app shows.
+func SettingBracketColors() string {
+	return Catalog.Say("settingBracketColors", nil)
+}
+
+// SettingBracketColors says "Colorize matching brackets"
+// in the language of msgs.
+func (msgs Messages) SettingBracketColors() string {
+	return Catalog.Format(msgs.locale, "settingBracketColors", nil)
+}
+
+// SettingBracketColorsDetail says "Tint nested parentheses, braces, and brackets by depth"
+// in the language the app shows.
+func SettingBracketColorsDetail() string {
+	return Catalog.Say("settingBracketColorsDetail", nil)
+}
+
+// SettingBracketColorsDetail says "Tint nested parentheses, braces, and brackets by depth"
+// in the language of msgs.
+func (msgs Messages) SettingBracketColorsDetail() string {
+	return Catalog.Format(msgs.locale, "settingBracketColorsDetail", nil)
+}
+
+// SettingMinimap says "Show minimap"
+// in the language the app shows.
+func SettingMinimap() string {
+	return Catalog.Say("settingMinimap", nil)
+}
+
+// SettingMinimap says "Show minimap"
+// in the language of msgs.
+func (msgs Messages) SettingMinimap() string {
+	return Catalog.Format(msgs.locale, "settingMinimap", nil)
+}
+
+// SettingMinimapDetail says "Display a compact code overview strip on the right edge"
+// in the language the app shows.
+func SettingMinimapDetail() string {
+	return Catalog.Say("settingMinimapDetail", nil)
+}
+
+// SettingMinimapDetail says "Display a compact code overview strip on the right edge"
+// in the language of msgs.
+func (msgs Messages) SettingMinimapDetail() string {
+	return Catalog.Format(msgs.locale, "settingMinimapDetail", nil)
+}
+
+// MenuFormatDocument says "Format Document"
+// in the language the app shows.
+func MenuFormatDocument() string {
+	return Catalog.Say("menuFormatDocument", nil)
+}
+
+// MenuFormatDocument says "Format Document"
+// in the language of msgs.
+func (msgs Messages) MenuFormatDocument() string {
+	return Catalog.Format(msgs.locale, "menuFormatDocument", nil)
+}
+
+// FormatUnsupported says "No language server is available for this file"
+// in the language the app shows.
+func FormatUnsupported() string {
+	return Catalog.Say("formatUnsupported", nil)
+}
+
+// FormatUnsupported says "No language server is available for this file"
+// in the language of msgs.
+func (msgs Messages) FormatUnsupported() string {
+	return Catalog.Format(msgs.locale, "formatUnsupported", nil)
+}
+
+// FormatNotSupportedByServer says "{server} does not support document formatting"
+// in the language the app shows.
+func FormatNotSupportedByServer(server string) string {
+	return Catalog.Say("formatNotSupportedByServer", map[string]any{"server": server})
+}
+
+// FormatNotSupportedByServer says "{server} does not support document formatting"
+// in the language of msgs.
+func (msgs Messages) FormatNotSupportedByServer(server string) string {
+	return Catalog.Format(msgs.locale, "formatNotSupportedByServer", map[string]any{"server": server})
+}
+
+// FormatNoChanges says "Already formatted"
+// in the language the app shows.
+func FormatNoChanges() string {
+	return Catalog.Say("formatNoChanges", nil)
+}
+
+// FormatNoChanges says "Already formatted"
+// in the language of msgs.
+func (msgs Messages) FormatNoChanges() string {
+	return Catalog.Format(msgs.locale, "formatNoChanges", nil)
+}
+
+// FormatDone says "Document formatted"
+// in the language the app shows.
+func FormatDone() string {
+	return Catalog.Say("formatDone", nil)
+}
+
+// FormatDone says "Document formatted"
+// in the language of msgs.
+func (msgs Messages) FormatDone() string {
+	return Catalog.Format(msgs.locale, "formatDone", nil)
+}
+
+// FormatFailed says "Could not format {name}"
+// in the language the app shows.
+func FormatFailed(name string) string {
+	return Catalog.Say("formatFailed", map[string]any{"name": name})
+}
+
+// FormatFailed says "Could not format {name}"
+// in the language of msgs.
+func (msgs Messages) FormatFailed(name string) string {
+	return Catalog.Format(msgs.locale, "formatFailed", map[string]any{"name": name})
+}
+
+// LspStartServer says "Start Language Server"
+// in the language the app shows.
+func LspStartServer() string {
+	return Catalog.Say("lspStartServer", nil)
+}
+
+// LspStartServer says "Start Language Server"
+// in the language of msgs.
+func (msgs Messages) LspStartServer() string {
+	return Catalog.Format(msgs.locale, "lspStartServer", nil)
+}
+
+// LspRestartServer says "Restart Language Server"
+// in the language the app shows.
+func LspRestartServer() string {
+	return Catalog.Say("lspRestartServer", nil)
+}
+
+// LspRestartServer says "Restart Language Server"
+// in the language of msgs.
+func (msgs Messages) LspRestartServer() string {
+	return Catalog.Format(msgs.locale, "lspRestartServer", nil)
+}
+
+// LspOpenSettings says "Language Server Settings"
+// in the language the app shows.
+func LspOpenSettings() string {
+	return Catalog.Say("lspOpenSettings", nil)
+}
+
+// LspOpenSettings says "Language Server Settings"
+// in the language of msgs.
+func (msgs Messages) LspOpenSettings() string {
+	return Catalog.Format(msgs.locale, "lspOpenSettings", nil)
+}
+
+// LspStatusRunning says "Running"
+// in the language the app shows.
+func LspStatusRunning() string {
+	return Catalog.Say("lspStatusRunning", nil)
+}
+
+// LspStatusRunning says "Running"
+// in the language of msgs.
+func (msgs Messages) LspStatusRunning() string {
+	return Catalog.Format(msgs.locale, "lspStatusRunning", nil)
+}
+
+// LspStatusDisabled says "Disabled"
+// in the language the app shows.
+func LspStatusDisabled() string {
+	return Catalog.Say("lspStatusDisabled", nil)
+}
+
+// LspStatusDisabled says "Disabled"
+// in the language of msgs.
+func (msgs Messages) LspStatusDisabled() string {
+	return Catalog.Format(msgs.locale, "lspStatusDisabled", nil)
+}
+
+// LspStatusReady says "Idle"
+// in the language the app shows.
+func LspStatusReady() string {
+	return Catalog.Say("lspStatusReady", nil)
+}
+
+// LspStatusReady says "Idle"
+// in the language of msgs.
+func (msgs Messages) LspStatusReady() string {
+	return Catalog.Format(msgs.locale, "lspStatusReady", nil)
+}
+
+// MenuToggleInlineDiff says "Toggle Inline Diff Lens"
+// in the language the app shows.
+func MenuToggleInlineDiff() string {
+	return Catalog.Say("menuToggleInlineDiff", nil)
+}
+
+// MenuToggleInlineDiff says "Toggle Inline Diff Lens"
+// in the language of msgs.
+func (msgs Messages) MenuToggleInlineDiff() string {
+	return Catalog.Format(msgs.locale, "menuToggleInlineDiff", nil)
+}
+
+// InlineDiffShort says "Diff"
+// in the language the app shows.
+func InlineDiffShort() string {
+	return Catalog.Say("inlineDiffShort", nil)
+}
+
+// InlineDiffShort says "Diff"
+// in the language of msgs.
+func (msgs Messages) InlineDiffShort() string {
+	return Catalog.Format(msgs.locale, "inlineDiffShort", nil)
+}
+
+// InlineDiffBaseline says "Changes from baseline"
+// in the language the app shows.
+func InlineDiffBaseline() string {
+	return Catalog.Say("inlineDiffBaseline", nil)
+}
+
+// InlineDiffBaseline says "Changes from baseline"
+// in the language of msgs.
+func (msgs Messages) InlineDiffBaseline() string {
+	return Catalog.Format(msgs.locale, "inlineDiffBaseline", nil)
+}
+
+// InlineDiffOpenFull says "Full Diff"
+// in the language the app shows.
+func InlineDiffOpenFull() string {
+	return Catalog.Say("inlineDiffOpenFull", nil)
+}
+
+// InlineDiffOpenFull says "Full Diff"
+// in the language of msgs.
+func (msgs Messages) InlineDiffOpenFull() string {
+	return Catalog.Format(msgs.locale, "inlineDiffOpenFull", nil)
+}
+
+// InlineDiffNoChanges says "No baseline changes in this file"
+// in the language the app shows.
+func InlineDiffNoChanges() string {
+	return Catalog.Say("inlineDiffNoChanges", nil)
+}
+
+// InlineDiffNoChanges says "No baseline changes in this file"
+// in the language of msgs.
+func (msgs Messages) InlineDiffNoChanges() string {
+	return Catalog.Format(msgs.locale, "inlineDiffNoChanges", nil)
+}
+
+// InlineDiffMoreRemoved says "+{count} more removed lines"
+// in the language the app shows.
+func InlineDiffMoreRemoved(count int) string {
+	return Catalog.Say("inlineDiffMoreRemoved", map[string]any{"count": count})
+}
+
+// InlineDiffMoreRemoved says "+{count} more removed lines"
+// in the language of msgs.
+func (msgs Messages) InlineDiffMoreRemoved(count int) string {
+	return Catalog.Format(msgs.locale, "inlineDiffMoreRemoved", map[string]any{"count": count})
+}
+
+// MenuCommandPalette says "Command Palette…"
+// in the language the app shows.
+func MenuCommandPalette() string {
+	return Catalog.Say("menuCommandPalette", nil)
+}
+
+// MenuCommandPalette says "Command Palette…"
+// in the language of msgs.
+func (msgs Messages) MenuCommandPalette() string {
+	return Catalog.Format(msgs.locale, "menuCommandPalette", nil)
+}
+
+// CommandPaletteHint says "Search or command…"
+// in the language the app shows.
+func CommandPaletteHint() string {
+	return Catalog.Say("commandPaletteHint", nil)
+}
+
+// CommandPaletteHint says "Search or command…"
+// in the language of msgs.
+func (msgs Messages) CommandPaletteHint() string {
+	return Catalog.Format(msgs.locale, "commandPaletteHint", nil)
+}
+
+// CommandPalettePlaceholder says "Type a command or file name…"
+// in the language the app shows.
+func CommandPalettePlaceholder() string {
+	return Catalog.Say("commandPalettePlaceholder", nil)
+}
+
+// CommandPalettePlaceholder says "Type a command or file name…"
+// in the language of msgs.
+func (msgs Messages) CommandPalettePlaceholder() string {
+	return Catalog.Format(msgs.locale, "commandPalettePlaceholder", nil)
+}
+
+// CommandPaletteFooter says "↩ Run · ↑↓ Select · @ Symbols · # Project · : Line · Esc Close"
+// in the language the app shows.
+func CommandPaletteFooter() string {
+	return Catalog.Say("commandPaletteFooter", nil)
+}
+
+// CommandPaletteFooter says "↩ Run · ↑↓ Select · @ Symbols · # Project · : Line · Esc Close"
+// in the language of msgs.
+func (msgs Messages) CommandPaletteFooter() string {
+	return Catalog.Format(msgs.locale, "commandPaletteFooter", nil)
+}
+
+// CommandCategoryEditor says "Editor"
+// in the language the app shows.
+func CommandCategoryEditor() string {
+	return Catalog.Say("commandCategoryEditor", nil)
+}
+
+// CommandCategoryEditor says "Editor"
+// in the language of msgs.
+func (msgs Messages) CommandCategoryEditor() string {
+	return Catalog.Format(msgs.locale, "commandCategoryEditor", nil)
+}
+
+// CommandCategoryView says "View"
+// in the language the app shows.
+func CommandCategoryView() string {
+	return Catalog.Say("commandCategoryView", nil)
+}
+
+// CommandCategoryView says "View"
+// in the language of msgs.
+func (msgs Messages) CommandCategoryView() string {
+	return Catalog.Format(msgs.locale, "commandCategoryView", nil)
+}
+
+// CommandCategoryNavigate says "Navigate"
+// in the language the app shows.
+func CommandCategoryNavigate() string {
+	return Catalog.Say("commandCategoryNavigate", nil)
+}
+
+// CommandCategoryNavigate says "Navigate"
+// in the language of msgs.
+func (msgs Messages) CommandCategoryNavigate() string {
+	return Catalog.Format(msgs.locale, "commandCategoryNavigate", nil)
+}
+
+// CommandCategoryAppearance says "Appearance"
+// in the language the app shows.
+func CommandCategoryAppearance() string {
+	return Catalog.Say("commandCategoryAppearance", nil)
+}
+
+// CommandCategoryAppearance says "Appearance"
+// in the language of msgs.
+func (msgs Messages) CommandCategoryAppearance() string {
+	return Catalog.Format(msgs.locale, "commandCategoryAppearance", nil)
+}
+
+// CommandCategoryGit says "Git"
+// in the language the app shows.
+func CommandCategoryGit() string {
+	return Catalog.Say("commandCategoryGit", nil)
+}
+
+// CommandCategoryGit says "Git"
+// in the language of msgs.
+func (msgs Messages) CommandCategoryGit() string {
+	return Catalog.Format(msgs.locale, "commandCategoryGit", nil)
+}
+
+// CommandCategoryFiles says "Files"
+// in the language the app shows.
+func CommandCategoryFiles() string {
+	return Catalog.Say("commandCategoryFiles", nil)
+}
+
+// CommandCategoryFiles says "Files"
+// in the language of msgs.
+func (msgs Messages) CommandCategoryFiles() string {
+	return Catalog.Format(msgs.locale, "commandCategoryFiles", nil)
+}
+
+// CommandNoResults says "No matching commands or files"
+// in the language the app shows.
+func CommandNoResults() string {
+	return Catalog.Say("commandNoResults", nil)
+}
+
+// CommandNoResults says "No matching commands or files"
+// in the language of msgs.
+func (msgs Messages) CommandNoResults() string {
+	return Catalog.Format(msgs.locale, "commandNoResults", nil)
+}
+
+// CommandToggleWrap says "Toggle Word Wrap"
+// in the language the app shows.
+func CommandToggleWrap() string {
+	return Catalog.Say("commandToggleWrap", nil)
+}
+
+// CommandToggleWrap says "Toggle Word Wrap"
+// in the language of msgs.
+func (msgs Messages) CommandToggleWrap() string {
+	return Catalog.Format(msgs.locale, "commandToggleWrap", nil)
+}
+
+// CommandToggleMinimap says "Toggle Minimap"
+// in the language the app shows.
+func CommandToggleMinimap() string {
+	return Catalog.Say("commandToggleMinimap", nil)
+}
+
+// CommandToggleMinimap says "Toggle Minimap"
+// in the language of msgs.
+func (msgs Messages) CommandToggleMinimap() string {
+	return Catalog.Format(msgs.locale, "commandToggleMinimap", nil)
+}
+
+// CommandToggleBracketColors says "Toggle Bracket Colors"
+// in the language the app shows.
+func CommandToggleBracketColors() string {
+	return Catalog.Say("commandToggleBracketColors", nil)
+}
+
+// CommandToggleBracketColors says "Toggle Bracket Colors"
+// in the language of msgs.
+func (msgs Messages) CommandToggleBracketColors() string {
+	return Catalog.Format(msgs.locale, "commandToggleBracketColors", nil)
+}
+
+// CommandToggleSmoothCaret says "Toggle Smooth Caret"
+// in the language the app shows.
+func CommandToggleSmoothCaret() string {
+	return Catalog.Say("commandToggleSmoothCaret", nil)
+}
+
+// CommandToggleSmoothCaret says "Toggle Smooth Caret"
+// in the language of msgs.
+func (msgs Messages) CommandToggleSmoothCaret() string {
+	return Catalog.Format(msgs.locale, "commandToggleSmoothCaret", nil)
+}
+
+// CommandAppearanceSystem says "Appearance: Follow System"
+// in the language the app shows.
+func CommandAppearanceSystem() string {
+	return Catalog.Say("commandAppearanceSystem", nil)
+}
+
+// CommandAppearanceSystem says "Appearance: Follow System"
+// in the language of msgs.
+func (msgs Messages) CommandAppearanceSystem() string {
+	return Catalog.Format(msgs.locale, "commandAppearanceSystem", nil)
+}
+
+// CommandAppearanceLight says "Appearance: Light"
+// in the language the app shows.
+func CommandAppearanceLight() string {
+	return Catalog.Say("commandAppearanceLight", nil)
+}
+
+// CommandAppearanceLight says "Appearance: Light"
+// in the language of msgs.
+func (msgs Messages) CommandAppearanceLight() string {
+	return Catalog.Format(msgs.locale, "commandAppearanceLight", nil)
+}
+
+// CommandAppearanceDark says "Appearance: Dark"
+// in the language the app shows.
+func CommandAppearanceDark() string {
+	return Catalog.Say("commandAppearanceDark", nil)
+}
+
+// CommandAppearanceDark says "Appearance: Dark"
+// in the language of msgs.
+func (msgs Messages) CommandAppearanceDark() string {
+	return Catalog.Format(msgs.locale, "commandAppearanceDark", nil)
+}
+
+// CommandThemeAlabaster says "Theme: Alabaster"
+// in the language the app shows.
+func CommandThemeAlabaster() string {
+	return Catalog.Say("commandThemeAlabaster", nil)
+}
+
+// CommandThemeAlabaster says "Theme: Alabaster"
+// in the language of msgs.
+func (msgs Messages) CommandThemeAlabaster() string {
+	return Catalog.Format(msgs.locale, "commandThemeAlabaster", nil)
+}
+
+// CommandThemeEditorial says "Theme: Editorial"
+// in the language the app shows.
+func CommandThemeEditorial() string {
+	return Catalog.Say("commandThemeEditorial", nil)
+}
+
+// CommandThemeEditorial says "Theme: Editorial"
+// in the language of msgs.
+func (msgs Messages) CommandThemeEditorial() string {
+	return Catalog.Format(msgs.locale, "commandThemeEditorial", nil)
+}
+
+// CommandThemeNordic says "Theme: Nordic"
+// in the language the app shows.
+func CommandThemeNordic() string {
+	return Catalog.Say("commandThemeNordic", nil)
+}
+
+// CommandThemeNordic says "Theme: Nordic"
+// in the language of msgs.
+func (msgs Messages) CommandThemeNordic() string {
+	return Catalog.Format(msgs.locale, "commandThemeNordic", nil)
+}
+
+// CommandThemeRose says "Theme: Rosé"
+// in the language the app shows.
+func CommandThemeRose() string {
+	return Catalog.Say("commandThemeRose", nil)
+}
+
+// CommandThemeRose says "Theme: Rosé"
+// in the language of msgs.
+func (msgs Messages) CommandThemeRose() string {
+	return Catalog.Format(msgs.locale, "commandThemeRose", nil)
+}
+
+// CommandThemeMatcha says "Theme: Matcha"
+// in the language the app shows.
+func CommandThemeMatcha() string {
+	return Catalog.Say("commandThemeMatcha", nil)
+}
+
+// CommandThemeMatcha says "Theme: Matcha"
+// in the language of msgs.
+func (msgs Messages) CommandThemeMatcha() string {
+	return Catalog.Format(msgs.locale, "commandThemeMatcha", nil)
+}
+
+// CommandThemeNoir says "Theme: Noir"
+// in the language the app shows.
+func CommandThemeNoir() string {
+	return Catalog.Say("commandThemeNoir", nil)
+}
+
+// CommandThemeNoir says "Theme: Noir"
+// in the language of msgs.
+func (msgs Messages) CommandThemeNoir() string {
+	return Catalog.Format(msgs.locale, "commandThemeNoir", nil)
+}
+
+// CommandMaterialGlass says "Material: Liquid Glass"
+// in the language the app shows.
+func CommandMaterialGlass() string {
+	return Catalog.Say("commandMaterialGlass", nil)
+}
+
+// CommandMaterialGlass says "Material: Liquid Glass"
+// in the language of msgs.
+func (msgs Messages) CommandMaterialGlass() string {
+	return Catalog.Format(msgs.locale, "commandMaterialGlass", nil)
+}
+
+// CommandMaterialSidebar says "Material: Classic Sidebar"
+// in the language the app shows.
+func CommandMaterialSidebar() string {
+	return Catalog.Say("commandMaterialSidebar", nil)
+}
+
+// CommandMaterialSidebar says "Material: Classic Sidebar"
+// in the language of msgs.
+func (msgs Messages) CommandMaterialSidebar() string {
+	return Catalog.Format(msgs.locale, "commandMaterialSidebar", nil)
+}
+
+// CommandMaterialSolid says "Material: Solid"
+// in the language the app shows.
+func CommandMaterialSolid() string {
+	return Catalog.Say("commandMaterialSolid", nil)
+}
+
+// CommandMaterialSolid says "Material: Solid"
+// in the language of msgs.
+func (msgs Messages) CommandMaterialSolid() string {
+	return Catalog.Format(msgs.locale, "commandMaterialSolid", nil)
+}
+
+// HintCommandPalette says "Commands and files"
+// in the language the app shows.
+func HintCommandPalette() string {
+	return Catalog.Say("hintCommandPalette", nil)
+}
+
+// HintCommandPalette says "Commands and files"
+// in the language of msgs.
+func (msgs Messages) HintCommandPalette() string {
+	return Catalog.Format(msgs.locale, "hintCommandPalette", nil)
+}
+
+// LspSearchPlaceholder says "Search languages or servers…"
+// in the language the app shows.
+func LspSearchPlaceholder() string {
+	return Catalog.Say("lspSearchPlaceholder", nil)
+}
+
+// LspSearchPlaceholder says "Search languages or servers…"
+// in the language of msgs.
+func (msgs Messages) LspSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "lspSearchPlaceholder", nil)
+}
+
+// LspStatBuiltin says "Built-in {count}"
+// in the language the app shows.
+func LspStatBuiltin(count string) string {
+	return Catalog.Say("lspStatBuiltin", map[string]any{"count": count})
+}
+
+// LspStatBuiltin says "Built-in {count}"
+// in the language of msgs.
+func (msgs Messages) LspStatBuiltin(count string) string {
+	return Catalog.Format(msgs.locale, "lspStatBuiltin", map[string]any{"count": count})
+}
+
+// LspStatReady says "Ready {count}"
+// in the language the app shows.
+func LspStatReady(count string) string {
+	return Catalog.Say("lspStatReady", map[string]any{"count": count})
+}
+
+// LspStatReady says "Ready {count}"
+// in the language of msgs.
+func (msgs Messages) LspStatReady(count string) string {
+	return Catalog.Format(msgs.locale, "lspStatReady", map[string]any{"count": count})
+}
+
+// LspStatRunning says "Running {count}"
+// in the language the app shows.
+func LspStatRunning(count string) string {
+	return Catalog.Say("lspStatRunning", map[string]any{"count": count})
+}
+
+// LspStatRunning says "Running {count}"
+// in the language of msgs.
+func (msgs Messages) LspStatRunning(count string) string {
+	return Catalog.Format(msgs.locale, "lspStatRunning", map[string]any{"count": count})
+}
+
+// LspSectionBuiltin says "Built-in engines · Zero setup"
+// in the language the app shows.
+func LspSectionBuiltin() string {
+	return Catalog.Say("lspSectionBuiltin", nil)
+}
+
+// LspSectionBuiltin says "Built-in engines · Zero setup"
+// in the language of msgs.
+func (msgs Messages) LspSectionBuiltin() string {
+	return Catalog.Format(msgs.locale, "lspSectionBuiltin", nil)
+}
+
+// LspSectionBuiltinHint says "Works out of the box without any LSP"
+// in the language the app shows.
+func LspSectionBuiltinHint() string {
+	return Catalog.Say("lspSectionBuiltinHint", nil)
+}
+
+// LspSectionBuiltinHint says "Works out of the box without any LSP"
+// in the language of msgs.
+func (msgs Messages) LspSectionBuiltinHint() string {
+	return Catalog.Format(msgs.locale, "lspSectionBuiltinHint", nil)
+}
+
+// LspBuiltinBadge says "Built-in"
+// in the language the app shows.
+func LspBuiltinBadge() string {
+	return Catalog.Say("lspBuiltinBadge", nil)
+}
+
+// LspBuiltinBadge says "Built-in"
+// in the language of msgs.
+func (msgs Messages) LspBuiltinBadge() string {
+	return Catalog.Format(msgs.locale, "lspBuiltinBadge", nil)
+}
+
+// LspBuiltinGoDetail says "Standard library go/format (⌘⇧I)"
+// in the language the app shows.
+func LspBuiltinGoDetail() string {
+	return Catalog.Say("lspBuiltinGoDetail", nil)
+}
+
+// LspBuiltinGoDetail says "Standard library go/format (⌘⇧I)"
+// in the language of msgs.
+func (msgs Messages) LspBuiltinGoDetail() string {
+	return Catalog.Format(msgs.locale, "lspBuiltinGoDetail", nil)
+}
+
+// LspBuiltinJSONDetail says "Native syntax check and pretty-print"
+// in the language the app shows.
+func LspBuiltinJSONDetail() string {
+	return Catalog.Say("lspBuiltinJSONDetail", nil)
+}
+
+// LspBuiltinJSONDetail says "Native syntax check and pretty-print"
+// in the language of msgs.
+func (msgs Messages) LspBuiltinJSONDetail() string {
+	return Catalog.Format(msgs.locale, "lspBuiltinJSONDetail", nil)
+}
+
+// LspBuiltinDocsName says "YAML · Markdown"
+// in the language the app shows.
+func LspBuiltinDocsName() string {
+	return Catalog.Say("lspBuiltinDocsName", nil)
+}
+
+// LspBuiltinDocsName says "YAML · Markdown"
+// in the language of msgs.
+func (msgs Messages) LspBuiltinDocsName() string {
+	return Catalog.Format(msgs.locale, "lspBuiltinDocsName", nil)
+}
+
+// LspBuiltinDocsDetail says "Outline, live preview, and structure checks"
+// in the language the app shows.
+func LspBuiltinDocsDetail() string {
+	return Catalog.Say("lspBuiltinDocsDetail", nil)
+}
+
+// LspBuiltinDocsDetail says "Outline, live preview, and structure checks"
+// in the language of msgs.
+func (msgs Messages) LspBuiltinDocsDetail() string {
+	return Catalog.Format(msgs.locale, "lspBuiltinDocsDetail", nil)
+}
+
+// LspSectionReady says "Ready on this Mac"
+// in the language the app shows.
+func LspSectionReady() string {
+	return Catalog.Say("lspSectionReady", nil)
+}
+
+// LspSectionReady says "Ready on this Mac"
+// in the language of msgs.
+func (msgs Messages) LspSectionReady() string {
+	return Catalog.Format(msgs.locale, "lspSectionReady", nil)
+}
+
+// LspSectionReadyHint says "Starts on demand, idles out after 5 min"
+// in the language the app shows.
+func LspSectionReadyHint() string {
+	return Catalog.Say("lspSectionReadyHint", nil)
+}
+
+// LspSectionReadyHint says "Starts on demand, idles out after 5 min"
+// in the language of msgs.
+func (msgs Messages) LspSectionReadyHint() string {
+	return Catalog.Format(msgs.locale, "lspSectionReadyHint", nil)
+}
+
+// LspStatusStandby says "Standby"
+// in the language the app shows.
+func LspStatusStandby() string {
+	return Catalog.Say("lspStatusStandby", nil)
+}
+
+// LspStatusStandby says "Standby"
+// in the language of msgs.
+func (msgs Messages) LspStatusStandby() string {
+	return Catalog.Format(msgs.locale, "lspStatusStandby", nil)
+}
+
+// LspRestartShort says "Restart"
+// in the language the app shows.
+func LspRestartShort() string {
+	return Catalog.Say("lspRestartShort", nil)
+}
+
+// LspRestartShort says "Restart"
+// in the language of msgs.
+func (msgs Messages) LspRestartShort() string {
+	return Catalog.Format(msgs.locale, "lspRestartShort", nil)
+}
+
+// LspNoReadyMatches says "No matching ready servers"
+// in the language the app shows.
+func LspNoReadyMatches() string {
+	return Catalog.Say("lspNoReadyMatches", nil)
+}
+
+// LspNoReadyMatches says "No matching ready servers"
+// in the language of msgs.
+func (msgs Messages) LspNoReadyMatches() string {
+	return Catalog.Format(msgs.locale, "lspNoReadyMatches", nil)
+}
+
+// LspSectionRecommended says "Recommended · One-click install"
+// in the language the app shows.
+func LspSectionRecommended() string {
+	return Catalog.Say("lspSectionRecommended", nil)
+}
+
+// LspSectionRecommended says "Recommended · One-click install"
+// in the language of msgs.
+func (msgs Messages) LspSectionRecommended() string {
+	return Catalog.Format(msgs.locale, "lspSectionRecommended", nil)
+}
+
+// LspSectionRecommendedHint says "Installs via your local toolchain into PATH"
+// in the language the app shows.
+func LspSectionRecommendedHint() string {
+	return Catalog.Say("lspSectionRecommendedHint", nil)
+}
+
+// LspSectionRecommendedHint says "Installs via your local toolchain into PATH"
+// in the language of msgs.
+func (msgs Messages) LspSectionRecommendedHint() string {
+	return Catalog.Format(msgs.locale, "lspSectionRecommendedHint", nil)
+}
+
+// LspAllRecommendedReady says "All recommended servers are ready"
+// in the language the app shows.
+func LspAllRecommendedReady() string {
+	return Catalog.Say("lspAllRecommendedReady", nil)
+}
+
+// LspAllRecommendedReady says "All recommended servers are ready"
+// in the language of msgs.
+func (msgs Messages) LspAllRecommendedReady() string {
+	return Catalog.Format(msgs.locale, "lspAllRecommendedReady", nil)
+}
+
+// LspInstallNow says "Install"
+// in the language the app shows.
+func LspInstallNow() string {
+	return Catalog.Say("lspInstallNow", nil)
+}
+
+// LspInstallNow says "Install"
+// in the language of msgs.
+func (msgs Messages) LspInstallNow() string {
+	return Catalog.Format(msgs.locale, "lspInstallNow", nil)
+}
+
+// LspInstalling says "Installing…"
+// in the language the app shows.
+func LspInstalling() string {
+	return Catalog.Say("lspInstalling", nil)
+}
+
+// LspInstalling says "Installing…"
+// in the language of msgs.
+func (msgs Messages) LspInstalling() string {
+	return Catalog.Format(msgs.locale, "lspInstalling", nil)
+}
+
+// LspInstallFailed says "Could not install {server}"
+// in the language the app shows.
+func LspInstallFailed(server string) string {
+	return Catalog.Say("lspInstallFailed", map[string]any{"server": server})
+}
+
+// LspInstallFailed says "Could not install {server}"
+// in the language of msgs.
+func (msgs Messages) LspInstallFailed(server string) string {
+	return Catalog.Format(msgs.locale, "lspInstallFailed", map[string]any{"server": server})
+}
+
+// LspInstallSucceeded says "{server} is ready"
+// in the language the app shows.
+func LspInstallSucceeded(server string) string {
+	return Catalog.Say("lspInstallSucceeded", map[string]any{"server": server})
+}
+
+// LspInstallSucceeded says "{server} is ready"
+// in the language of msgs.
+func (msgs Messages) LspInstallSucceeded(server string) string {
+	return Catalog.Format(msgs.locale, "lspInstallSucceeded", map[string]any{"server": server})
+}
+
+// LspMoreLanguages says "More languages ({count})"
+// in the language the app shows.
+func LspMoreLanguages(count string) string {
+	return Catalog.Say("lspMoreLanguages", map[string]any{"count": count})
+}
+
+// LspMoreLanguages says "More languages ({count})"
+// in the language of msgs.
+func (msgs Messages) LspMoreLanguages(count string) string {
+	return Catalog.Format(msgs.locale, "lspMoreLanguages", map[string]any{"count": count})
+}
+
+// MenuNewUntitled says "New Scratchpad"
+// in the language the app shows.
+func MenuNewUntitled() string {
+	return Catalog.Say("menuNewUntitled", nil)
+}
+
+// MenuNewUntitled says "New Scratchpad"
+// in the language of msgs.
+func (msgs Messages) MenuNewUntitled() string {
+	return Catalog.Format(msgs.locale, "menuNewUntitled", nil)
+}
+
+// MenuNewWorkspaceFile says "New File in Tree…"
+// in the language the app shows.
+func MenuNewWorkspaceFile() string {
+	return Catalog.Say("menuNewWorkspaceFile", nil)
+}
+
+// MenuNewWorkspaceFile says "New File in Tree…"
+// in the language of msgs.
+func (msgs Messages) MenuNewWorkspaceFile() string {
+	return Catalog.Format(msgs.locale, "menuNewWorkspaceFile", nil)
+}
+
+// UntitledName says "Untitled-{index}"
+// in the language the app shows.
+func UntitledName(index int) string {
+	return Catalog.Say("untitledName", map[string]any{"index": index})
+}
+
+// UntitledName says "Untitled-{index}"
+// in the language of msgs.
+func (msgs Messages) UntitledName(index int) string {
+	return Catalog.Format(msgs.locale, "untitledName", map[string]any{"index": index})
+}
+
+// ScratchSection says "Scratchpad"
+// in the language the app shows.
+func ScratchSection() string {
+	return Catalog.Say("scratchSection", nil)
+}
+
+// ScratchSection says "Scratchpad"
+// in the language of msgs.
+func (msgs Messages) ScratchSection() string {
+	return Catalog.Format(msgs.locale, "scratchSection", nil)
+}
+
+// ScratchHintUnsaved says "Unsaved buffer · Closes silently when empty"
+// in the language the app shows.
+func ScratchHintUnsaved() string {
+	return Catalog.Say("scratchHintUnsaved", nil)
+}
+
+// ScratchHintUnsaved says "Unsaved buffer · Closes silently when empty"
+// in the language of msgs.
+func (msgs Messages) ScratchHintUnsaved() string {
+	return Catalog.Format(msgs.locale, "scratchHintUnsaved", nil)
+}
+
+// ChooseLanguageLabel says "Language:"
+// in the language the app shows.
+func ChooseLanguageLabel() string {
+	return Catalog.Say("chooseLanguageLabel", nil)
+}
+
+// ChooseLanguageLabel says "Language:"
+// in the language of msgs.
+func (msgs Messages) ChooseLanguageLabel() string {
+	return Catalog.Format(msgs.locale, "chooseLanguageLabel", nil)
+}
+
+// MoreLanguagesEllipsis says "More…"
+// in the language the app shows.
+func MoreLanguagesEllipsis() string {
+	return Catalog.Say("moreLanguagesEllipsis", nil)
+}
+
+// MoreLanguagesEllipsis says "More…"
+// in the language of msgs.
+func (msgs Messages) MoreLanguagesEllipsis() string {
+	return Catalog.Format(msgs.locale, "moreLanguagesEllipsis", nil)
+}
+
+// ScratchAutoDetected says "Detected {language}"
+// in the language the app shows.
+func ScratchAutoDetected(language string) string {
+	return Catalog.Say("scratchAutoDetected", map[string]any{"language": language})
+}
+
+// ScratchAutoDetected says "Detected {language}"
+// in the language of msgs.
+func (msgs Messages) ScratchAutoDetected(language string) string {
+	return Catalog.Format(msgs.locale, "scratchAutoDetected", map[string]any{"language": language})
+}
+
+// ScratchSaveTitle says "Save Scratchpad"
+// in the language the app shows.
+func ScratchSaveTitle() string {
+	return Catalog.Say("scratchSaveTitle", nil)
+}
+
+// ScratchSaveTitle says "Save Scratchpad"
+// in the language of msgs.
+func (msgs Messages) ScratchSaveTitle() string {
+	return Catalog.Format(msgs.locale, "scratchSaveTitle", nil)
+}
+
+// SwitchLanguageTitle says "Switch Language"
+// in the language the app shows.
+func SwitchLanguageTitle() string {
+	return Catalog.Say("switchLanguageTitle", nil)
+}
+
+// SwitchLanguageTitle says "Switch Language"
+// in the language of msgs.
+func (msgs Messages) SwitchLanguageTitle() string {
+	return Catalog.Format(msgs.locale, "switchLanguageTitle", nil)
+}
+
+// SearchLanguagesPlaceholder says "Search languages…"
+// in the language the app shows.
+func SearchLanguagesPlaceholder() string {
+	return Catalog.Say("searchLanguagesPlaceholder", nil)
+}
+
+// SearchLanguagesPlaceholder says "Search languages…"
+// in the language of msgs.
+func (msgs Messages) SearchLanguagesPlaceholder() string {
+	return Catalog.Format(msgs.locale, "searchLanguagesPlaceholder", nil)
+}
+
+// FormatSaveToUseLSP says "Save this file first to format with a language server"
+// in the language the app shows.
+func FormatSaveToUseLSP() string {
+	return Catalog.Say("formatSaveToUseLSP", nil)
+}
+
+// FormatSaveToUseLSP says "Save this file first to format with a language server"
+// in the language of msgs.
+func (msgs Messages) FormatSaveToUseLSP() string {
+	return Catalog.Format(msgs.locale, "formatSaveToUseLSP", nil)
+}
+
+// HintNewScratchpad says "New blank scratchpad"
+// in the language the app shows.
+func HintNewScratchpad() string {
+	return Catalog.Say("hintNewScratchpad", nil)
+}
+
+// HintNewScratchpad says "New blank scratchpad"
+// in the language of msgs.
+func (msgs Messages) HintNewScratchpad() string {
+	return Catalog.Format(msgs.locale, "hintNewScratchpad", nil)
+}
+
+// NewScratchpadButton says "New Scratchpad"
+// in the language the app shows.
+func NewScratchpadButton() string {
+	return Catalog.Say("newScratchpadButton", nil)
+}
+
+// NewScratchpadButton says "New Scratchpad"
+// in the language of msgs.
+func (msgs Messages) NewScratchpadButton() string {
+	return Catalog.Format(msgs.locale, "newScratchpadButton", nil)
 }

@@ -13,7 +13,7 @@ import (
 
 // chromeControlHeight is the unified height of every floating glass capsule
 // and standalone circular/pill chrome button across sidebar and stage headers.
-const chromeControlHeight float32 = 32
+const chromeControlHeight float32 = 28
 
 // chromeIcon pairs an Apple SF Symbol (drawn natively on macOS via AppKit with
 // bounded LRU caching) with a Lucide SVG fallback for other platforms.
@@ -87,10 +87,16 @@ func vibrancyTintFor(theme settings.Theme, material settings.Material) string {
 		return ""
 	}
 	switch theme {
-	case settings.ThemePaper:
-		return "light-dark(rgba(240, 240, 238, 0.12), rgba(20, 20, 22, 0.16))"
-	case settings.ThemeWarm:
-		return "light-dark(rgba(248, 243, 232, 0.16), rgba(28, 26, 22, 0.18))"
+	case settings.ThemeEditorial:
+		return "light-dark(rgba(244, 238, 228, 0.16), rgba(27, 24, 21, 0.20))"
+	case settings.ThemeNordic:
+		return "light-dark(rgba(235, 242, 249, 0.15), rgba(23, 28, 37, 0.22))"
+	case settings.ThemeRose:
+		return "light-dark(rgba(246, 238, 238, 0.16), rgba(23, 20, 31, 0.22))"
+	case settings.ThemeMatcha:
+		return "light-dark(rgba(236, 239, 227, 0.16), rgba(20, 25, 22, 0.22))"
+	case settings.ThemeNoir:
+		return "light-dark(rgba(244, 244, 245, 0.14), rgba(10, 10, 12, 0.24))"
 	default:
 		return "light-dark(rgba(238, 244, 252, 0.12), rgba(14, 19, 29, 0.22))"
 	}
@@ -381,6 +387,7 @@ func (a *App) sidebarGlassIconButtonDecorated(ico chromeIcon, label string, deco
 		s.Justify(s.Center),
 		s.Radius(radiusPill),
 		s.NoShrink(true),
+		ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr {
 			if hovered.Get() {
 				return s.Background(a.sidebarPillFill(true))
@@ -486,6 +493,41 @@ func (a *App) glassTintButton(label any, onClick func()) ui.Element {
 	return button
 }
 
+// floatingHUDAttr styles the compact frosted Micro-HUD status pill floating
+// over the bottom-right corner of the active reading/editing sheet.
+func (a *App) floatingHUDAttr() s.Attr {
+	lk := a.currentLook()
+	if a.usesGlassChrome() {
+		shadow := s.RGBA(15, 23, 42, 0.14)
+		if lk.theme.Dark {
+			shadow = s.RGBA(0, 0, 0, 0.42)
+		}
+		return s.Of(
+			s.Background(s.Transparent),
+			s.Radius(radiusPill),
+			s.BorderWidth(1),
+			s.BorderColor(lk.palette.chromeBorder),
+			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: shadow}),
+		)
+	}
+	return s.Of(
+		s.Background(lk.palette.elevated),
+		s.Radius(radiusPill),
+		s.BorderWidth(1),
+		s.BorderColor(lk.palette.border),
+		s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: s.RGBA(0, 0, 0, 0.16)}),
+	)
+}
+
+// floatingHUDMaterial provides native Liquid Glass backing for the Micro-HUD
+// pill when glass chrome is enabled.
+func (a *App) floatingHUDMaterial() ui.Material {
+	if !a.usesGlassChrome() {
+		return nil
+	}
+	return glass.Glass{Style: glass.Regular, Tint: a.glassOverlayTint(), Clarity: 0.35}
+}
+
 // glassActionButton builds a compact pill action button for diff & modal headers.
 func (a *App) glassActionButton(label string, onClick func()) ui.Element {
 	hovered := ui.NewSignal(false)
@@ -496,6 +538,7 @@ func (a *App) glassActionButton(label string, onClick func()) ui.Element {
 		s.NoShrink(true),
 		s.Align(s.Center),
 		s.Justify(s.Center),
+		ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr { return a.pillChromeAttr(a.stagePillFill(hovered.Get())) }),
 	).Role(ui.RoleButton).Label(label).OnHover(hovered.Set).OnClick(onClick)
 	button.Children(func() {
@@ -504,7 +547,7 @@ func (a *App) glassActionButton(label string, onClick func()) ui.Element {
 	return button
 }
 
-// sidebarGlassActionButton builds a sleek 32px recessed glass action pill
+// sidebarGlassActionButton builds a sleek recessed glass action pill
 // sitting directly on the native translucent macOS sidebar.
 func (a *App) sidebarGlassActionButton(label string, onClick func()) ui.Element {
 	hovered := ui.NewSignal(false)
@@ -515,6 +558,7 @@ func (a *App) sidebarGlassActionButton(label string, onClick func()) ui.Element 
 		s.NoShrink(true),
 		s.Align(s.Center),
 		s.Justify(s.Center),
+		ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr { return a.glassWellAttr(hovered.Get()) }),
 	).Role(ui.RoleButton).Label(label).OnHover(hovered.Set).OnClick(onClick)
 	button.Children(func() {

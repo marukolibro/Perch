@@ -16,8 +16,8 @@ const (
 	otherPaneTextAlpha float32 = 0.72
 	// paneStripHeight is the autonomous tab strip at the top of each island
 	// while the editor is split.
-	paneStripHeight float32 = 38
-	paneTabHeight   float32 = 28
+	paneStripHeight float32 = 32
+	paneTabHeight   float32 = 24
 	// dropEdgeBand is how much of an island, from each edge, turns a dragged
 	// tab or file into a new split rather than a drop into the island.
 	dropEdgeBand float32 = 0.28
@@ -58,7 +58,7 @@ var allPaneEdges = paneEdges{top: true, left: true, bottom: true, right: true}
 func (a *App) panePadding(e paneEdges) (top, right, bottom, left float32) {
 	top, right, bottom, left = splitIslandHalfGap, splitIslandHalfGap, splitIslandHalfGap, splitIslandHalfGap
 	if e.top {
-		top = islandTopGap
+		top = 2
 	}
 	if e.right {
 		right = panelMargin
@@ -357,6 +357,35 @@ func (a *App) paneTabStrip(leaf *paneNode, inIsland bool) {
 				return max(0, len(leaf.tabs)-len(visibleMemo.Get()))
 			}, inIsland)
 		})
+		if !inIsland {
+			plusHover := ui.NewSignal(false)
+			ui.ButtonBase().Role(ui.RoleButton).Label(locales.MenuNewUntitled()).Tooltip(locales.MenuNewUntitled()).
+				Style(
+					s.Width(26),
+					s.Height(26),
+					s.Radius(13),
+					s.NoShrink(true),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					ui.Animate(motionMicro),
+					s.Background(func() s.Color {
+						if plusHover.Get() {
+							return a.sidebarPillFill(true)
+						}
+						return s.Transparent
+					}),
+				).OnHover(plusHover.Set).OnClick(a.newUntitledDocument).Children(func() {
+				ui.Text("+").Style(
+					s.FontSize(16),
+					s.TextColor(func() s.Color {
+						if plusHover.Get() {
+							return a.currentPalette().text
+						}
+						return a.vibrancyInk(false)
+					}),
+				)
+			})
+		}
 	})
 }
 
@@ -543,6 +572,7 @@ func (a *App) tabViewIn(leaf *paneNode, index int, inIsland bool) {
 		s.Align(s.Center),
 		s.Radius(height/2),
 		s.Shrink(1),
+		ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr {
 			colors := a.currentPalette()
 			active := tabActiveFn()
@@ -693,16 +723,20 @@ func (a *App) paneBodyView(leaf *paneNode) {
 		if k.focused {
 			a.pathBarView(d)
 			a.conflictView(d)
-			a.documentView(d)
-			a.statusView(d)
+			ui.Box().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+				a.documentView(d)
+				a.floatingStatusHUD(d)
+			})
 			return
 		}
 		a.otherPathBarView(tab)
 		a.conflictView(d)
-		a.otherDocumentView(tab)
-		a.otherStatusView(d, func() bool {
-			mode := tab.markdownViewSig.Get()
-			return (d.isMarkdown() && mode == markdownPreview) || (d.isSVG() && mode == markdownPreview)
+		ui.Box().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			a.otherDocumentView(tab)
+			a.otherStatusView(d, func() bool {
+				mode := tab.markdownViewSig.Get()
+				return (d.isMarkdown() && mode == markdownPreview) || (d.isSVG() && mode == markdownPreview)
+			})
 		})
 	})
 }
@@ -829,24 +863,24 @@ func (a *App) markdownSplitViewTab(d *document, tab *paneTab) {
 	}).Style(s.Grow(1), s.Width(s.Fill))
 }
 
-// otherStatusView gives a pane without the keyboard a quiet 28px footer, as
-// tall as statusView, so that the lines of neighbors keep level.
+// otherStatusView gives a pane without the keyboard a quiet floating pill,
+// matching the focused pane's bottom-right Micro-HUD aesthetic.
 func (a *App) otherStatusView(d *document, previewingFn func() bool) {
 	item := func(textFn func() string) {
 		ui.Text(textFn).Style(s.FontSize(smallFontSize-1), s.TextColor(func() s.Color { return a.currentPalette().muted }))
 	}
 	ui.Row().Style(
-		s.Width(s.Fill),
-		s.Height(statusBarHeight),
+		s.Position(s.Absolute),
+		s.Right(10),
+		s.Bottom(10),
+		s.Height(26),
 		s.NoShrink(true),
-		s.Gap(10),
-		s.Padding(0, 12),
+		s.Gap(8),
+		s.Padding(0, 10),
 		s.Align(s.Center),
-		s.BorderColor(func() s.Color { return a.currentPalette().border }),
-		s.BorderWidth(1, 0, 0, 0),
-	).Children(func() {
+		s.Dynamic(a.floatingHUDAttr),
+	).MaterialFunc(a.floatingHUDMaterial).Children(func() {
 		ui.Show(func() bool { return d.isRasterImage() || (d.isSVG() && previewingFn()) }, func() {
-			ui.Spacer()
 			item(func() string {
 				d.imageRevSig.Get()
 				if d.isSVG() && d.editor != nil {
@@ -869,7 +903,6 @@ func (a *App) otherStatusView(d *document, previewingFn func() bool) {
 					item(locales.ReadOnly)
 				}
 			})
-			ui.Spacer()
 			item(func() string {
 				d.editor.Version()
 				return locales.LineCount(d.editor.Buffer.LineCount())

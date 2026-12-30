@@ -26,6 +26,7 @@ func (a *App) finderPanel(openSig *ui.Signal[bool], content func()) {
 		panel.Style(
 			s.Width(finderWidth),
 			s.Overflow(s.Clip),
+			panelMotionAttrs(),
 			s.Dynamic(func() s.Attr { return a.glassOverlayAttr(radiusDialog) }),
 		)
 		content()

@@ -22,7 +22,8 @@ import (
 	"github.com/marukolibro/Perch/locales"
 )
 
-const fileDialogWidth float32 = 380
+// inlineCreateItem is a virtual tree node used while creating a file or folder inline.
+const inlineCreateItem = "\x00inline-create"
 
 // fileAction is what the open file tree dialog does.
 type fileAction uint8
@@ -326,8 +327,47 @@ func (a *App) startRename(target string) {
 	a.openNameDialog(fileActionRename, target, entry.IsDir, path.Base(target))
 }
 
-// openNameDialog opens the name dialog for action.
+// inlineCreateDir returns the folder showing an inline create input, if any.
+func (a *App) inlineCreateDir() (string, bool) {
+	f := &a.files
+	if !f.open || (f.action != fileActionNewFile && f.action != fileActionNewFolder) {
+		return "", false
+	}
+	if f.isDir {
+		return f.target, true
+	}
+	return path.Dir(f.target), true
+}
+
+func (a *App) isRenamingItem(item string) bool {
+	f := &a.files
+	return f.open && f.action == fileActionRename && f.target == item
+}
+
+// cancelFileEdit dismisses an active inline file-tree create or rename input.
+func (a *App) cancelFileEdit() {
+	f := &a.files
+	if f.action == fileActionTrash {
+		return
+	}
+	f.action = fileActionNone
+	f.selectName = false
+	f.setFailure("")
+	f.setOpen(false)
+	a.bumpTree()
+}
+
+// openNameDialog starts an inline file-tree input for creating or renaming.
 func (a *App) openNameDialog(action fileAction, target string, isDir bool, name string) {
+	a.switchSidebarTab(sidebarFiles)
+	switch {
+	case action == fileActionRename:
+		a.expandTreeTo(path.Dir(target))
+	case isDir:
+		a.expandTreeTo(target)
+	default:
+		a.expandTreeTo(path.Dir(target))
+	}
 	f := &a.files
 	f.initSignals()
 	f.action = action
@@ -338,6 +378,7 @@ func (a *App) openNameDialog(action fileAction, target string, isDir bool, name 
 	f.setName(name)
 	f.setFailure("")
 	f.setOpen(true)
+	a.bumpTree()
 }
 
 // askTrash confirms moving a file or folder to the Trash, naming the tabs whose
@@ -379,7 +420,8 @@ func (a *App) unsavedTabs(target string) int {
 	return count
 }
 
-// fileDialogView shows the file tree's confirmation or name dialog.
+// fileDialogView shows the file tree's trash confirmation dialog. Create and
+// rename edit directly inline inside the file tree rows.
 func (a *App) fileDialogView() {
 	ui.Watch(a.files.openSig.Get, func(open bool, _ bool) {
 		a.files.open = open
@@ -387,21 +429,39 @@ func (a *App) fileDialogView() {
 	ui.Watch(a.files.nameSig.Get, func(name string, _ string) {
 		a.files.name = name
 	})
-	ui.DynamicOn(func() fileAction {
+	ui.DynamicOn(func() bool {
 		a.files.revSig.Get()
-		if a.files.action == fileActionNone {
-			return fileActionNone
-		}
-		if a.files.action == fileActionTrash {
-			return fileActionTrash
-		}
-		return fileActionNewFile
-	}, func(kind fileAction) {
-		switch kind {
-		case fileActionTrash:
+		return a.files.action == fileActionTrash
+	}, func(trash bool) {
+		if trash {
 			a.trashDialogView()
-		case fileActionNewFile:
-			a.nameDialogView()
+		}
+	})
+}
+
+// inlineFileNameInput renders the compact in-place text input inside a file tree row.
+func (a *App) inlineFileNameInput() {
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		a.cancelFileEdit()
+	})
+	input := ui.TextInput(a.files.nameSig).
+		Placeholder(locales.FileNameLabel()).
+		OnSubmit(func() { a.submitFileName() })
+	input.Ref(&a.files.inputEl)
+	input.Label(locales.FileNameLabel()).AutoFocus().Style(
+		s.Grow(1),
+		s.Shrink(1),
+		s.MinWidth(0),
+		s.Height(24),
+		s.FontSize(smallFontSize+0.5),
+		s.Padding(0, 6),
+		s.Radius(radiusSmall),
+	)
+	ui.Effect(func() {
+		a.files.revSig.Get()
+		if a.files.openSig.Get() && a.files.selectName {
+			a.files.selectName = false
+			input.SetTextSelection(0, math.MaxInt)
 		}
 	})
 }
@@ -426,71 +486,6 @@ func (a *App) trashDialogView() {
 			a.trashTarget()
 		}},
 	)
-}
-
-// nameDialogView shows the field that names a new file, a new folder or a
-// rename.
-func (a *App) nameDialogView() {
-	ui.Dialog(a.files.openSig, func(panel ui.Element) {
-		panel.Style(s.Width(fileDialogWidth))
-		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-			ui.Text(func() string {
-				a.files.revSig.Get()
-				return a.fileDialogTitle()
-			}).Style(s.FontSize(15), s.FontWeight(600))
-			input := ui.TextInput(a.files.nameSig).
-				Placeholder(locales.FileNameLabel()).
-				OnSubmit(func() { a.submitFileName() })
-			input.Ref(&a.files.inputEl)
-			input.Label(locales.FileNameLabel()).AutoFocus()
-			ui.Effect(func() {
-				a.files.revSig.Get()
-				if a.files.openSig.Get() && a.files.selectName {
-					a.files.selectName = false
-					input.SetTextSelection(0, math.MaxInt)
-				}
-			})
-			ui.Show(func() bool { return a.files.failureSig.Get() != "" }, func() {
-				ui.Text(a.files.failureSig).Style(
-					s.FontSize(smallFontSize),
-					s.TextColor(func() s.Color { return a.currentPalette().danger }),
-				)
-			})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(locales.Cancel()).OnClick(func() {
-					a.files.setOpen(false)
-				})
-				ui.PrimaryButton(func() string {
-					a.files.revSig.Get()
-					return a.fileDialogAction()
-				}).OnClick(func() {
-					a.submitFileName()
-				})
-			})
-		})
-	})
-}
-
-// fileDialogTitle names the open name dialog.
-func (a *App) fileDialogTitle() string {
-	switch a.files.action {
-	case fileActionNewFile:
-		return locales.NewFileTitle()
-	case fileActionNewFolder:
-		return locales.NewFolderTitle()
-	case fileActionRename:
-		return locales.RenameTitle(path.Base(a.files.target))
-	default:
-		return ""
-	}
-}
-
-// fileDialogAction names the button that accepts the open name dialog.
-func (a *App) fileDialogAction() string {
-	if a.files.action == fileActionRename {
-		return locales.RenameAction()
-	}
-	return locales.CreateAction()
 }
 
 // submitFileName checks a typed name and runs the dialog's operation.

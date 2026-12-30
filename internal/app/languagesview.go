@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -18,22 +22,28 @@ import (
 )
 
 const (
-	languageRowHeight float32 = 54
-	copiedExample     string  = "\x00example"
+	languageRowHeight float32       = 50
+	copiedExample     string        = "\x00example"
+	lspInstallTimeout time.Duration = 5 * time.Minute
 )
 
-// languagesPage is the settings page of the language servers.
-type languagesPage struct {
-	open      bool
-	languages []lsp.Language
-	// installed holds what has been found out, by language ID, once checked.
-	installed map[string]bool
-	checked   bool
-	// copied is the language whose install command was just copied.
-	copied string
+var featuredLanguageIDs = []string{"go", "typescript", "python", "rust", "c", "swift"}
 
-	revSig    *ui.Signal[uint64]
-	copiedSig *ui.Signal[string]
+// languagesPage holds the state of Perch's redesigned built-in + managed LSP center.
+type languagesPage struct {
+	open       bool
+	languages  []lsp.Language
+	installed  map[string]bool
+	installing map[string]bool
+	checked    bool
+	copied     string
+	query      string
+	extraOpen  bool
+
+	revSig       *ui.Signal[uint64]
+	copiedSig    *ui.Signal[string]
+	querySig     *ui.Signal[string]
+	extraOpenSig *ui.Signal[bool]
 }
 
 func (p *languagesPage) initSignals() {
@@ -42,6 +52,15 @@ func (p *languagesPage) initSignals() {
 	}
 	if p.copiedSig == nil {
 		p.copiedSig = ui.NewSignal(p.copied)
+	}
+	if p.querySig == nil {
+		p.querySig = ui.NewSignal(p.query)
+	}
+	if p.extraOpenSig == nil {
+		p.extraOpenSig = ui.NewSignal(p.extraOpen)
+	}
+	if p.installing == nil {
+		p.installing = map[string]bool{}
 	}
 }
 
@@ -62,13 +81,16 @@ func (p *languagesPage) reset() {
 	p.languages = nil
 	p.installed = nil
 	p.checked = false
+	p.query = ""
+	p.querySig.Set("")
+	p.extraOpen = false
+	p.extraOpenSig.Set(false)
 	p.setCopied("")
 	p.bump()
 }
 
 // languageRegistry reads the languages in use. It reads the configuration file
-// each time, so that an edit counts without restarting Perch. A file with a
-// mistake is reported, and the built-in languages keep working.
+// each time, so that an edit counts without restarting Perch.
 func (a *App) languageRegistry() lsp.Registry {
 	registry, err := a.readLanguageRegistry()
 	if err != nil {
@@ -92,8 +114,7 @@ func (a *App) readLanguageRegistry() (lsp.Registry, error) {
 	return reg, err
 }
 
-// showLanguages opens the page and finds out which servers are installed. The
-// goroutine ends with that search, whose result is dropped if the page closed.
+// showLanguages opens the page and discovers installed servers off the UI thread.
 func (a *App) showLanguages() {
 	languages := a.languageRegistry().Languages()
 	p := &a.languages
@@ -118,7 +139,36 @@ func (a *App) showLanguages() {
 	}()
 }
 
-// setLanguageEnabled turns a language server on or off in every window.
+func (a *App) startInstallLanguage(language lsp.Language) {
+	p := &a.languages
+	p.initSignals()
+	if p.installing[language.ID] {
+		return
+	}
+	p.installing[language.ID] = true
+	p.bump()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), lspInstallTimeout)
+		defer cancel()
+		err := lsp.InstallServer(ctx, language.Server)
+		installed := lsp.Installed(language.Server)
+		a.post(func() {
+			delete(a.languages.installing, language.ID)
+			if a.languages.installed == nil {
+				a.languages.installed = map[string]bool{}
+			}
+			a.languages.installed[language.ID] = installed
+			a.languages.bump()
+			if err != nil {
+				slog.Warn("install language server", "server", language.Server.Name, "error", err)
+				a.tell(toast{title: locales.LspInstallFailed(language.Server.Name), detail: err.Error()})
+				return
+			}
+			a.tell(toast{tone: toneInfo, title: locales.LspInstallSucceeded(language.Server.Name)})
+		})
+	}()
+}
+
 func (a *App) setLanguageEnabled(id string, enabled bool) {
 	disabled := slices.DeleteFunc(slices.Clone(a.settings.DisabledLanguages), func(known string) bool { return known == id })
 	if !enabled {
@@ -130,7 +180,6 @@ func (a *App) setLanguageEnabled(id string, enabled bool) {
 	a.updateSettings(next)
 }
 
-// openLanguageConfig opens the configuration file, creating it the first time.
 func (a *App) openLanguageConfig() {
 	c := ui.Current()
 	if err := writeLanguageTemplate(a.languageFile); err != nil {
@@ -141,7 +190,6 @@ func (a *App) openLanguageConfig() {
 	c.OpenURL((&url.URL{Scheme: "file", Path: filepath.ToSlash(a.languageFile)}).String())
 }
 
-// writeLanguageTemplate creates the configuration file unless it exists.
 func writeLanguageTemplate(file string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return fmt.Errorf("create %q: %w", file, err)
@@ -161,24 +209,241 @@ func writeLanguageTemplate(file string) error {
 }
 
 func (a *App) languagesContent() {
-	a.settingsCard(func() {
-		ui.For(func() []lsp.Language {
-			a.languages.revSig.Get()
-			return a.languages.languages
-		}, func(language lsp.Language) string {
-			return language.ID
-		}, func(language lsp.Language) {
-			index := slices.IndexFunc(a.languages.languages, func(item lsp.Language) bool { return item.ID == language.ID })
-			if index > 0 {
-				a.settingsInsetDivider()
+	p := &a.languages
+	p.initSignals()
+	ui.Watch(p.querySig.Get, func(q string, _ string) {
+		p.query = q
+		p.bump()
+	})
+	matchesQuery := func(fields ...string) bool {
+		q := strings.ToLower(strings.TrimSpace(p.querySig.Get()))
+		if q == "" {
+			return true
+		}
+		for _, f := range fields {
+			if strings.Contains(strings.ToLower(f), q) {
+				return true
 			}
-			a.languageRowView(language)
+		}
+		return false
+	}
+
+	// Top bar: search + summary stat pills.
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.TextInput(p.querySig).Placeholder(locales.LspSearchPlaceholder()).
+			Label(locales.LspSearchPlaceholder()).
+			Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(32), s.FontSize(smallFontSize+0.5))
+		statChip := func(labelFn func() string, dotFn func() s.Color) {
+			ui.Row().Style(
+				s.Height(26),
+				s.Padding(0, 9),
+				s.Gap(5),
+				s.Radius(radiusPill),
+				s.NoShrink(true),
+				s.Align(s.Center),
+				s.Background(func() s.Color { return a.sidebarPillFill(false) }),
+			).Children(func() {
+				if dotFn != nil {
+					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dotFn))
+				}
+				ui.Text(labelFn).Style(
+					s.FontSize(smallFontSize-0.5),
+					s.FontWeight(500),
+					s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				)
+			})
+		}
+		statChip(func() string { return locales.LspStatBuiltin("4") }, func() s.Color { return a.currentPalette().added })
+		statChip(func() string {
+			p.revSig.Get()
+			count := 0
+			for _, lang := range p.languages {
+				if p.installed[lang.ID] {
+					count++
+				}
+			}
+			return locales.LspStatReady(strconv.Itoa(count))
+		}, nil)
+		statChip(func() string {
+			p.revSig.Get()
+			a.definition.revSig.Get()
+			running := 0
+			if a.definition.pool != nil {
+				running = a.definition.pool.Running()
+			}
+			return locales.LspStatRunning(strconv.Itoa(running))
+		}, nil)
+	})
+
+	// Group 1: Zero-dependency built-in engines.
+	ui.Show(func() bool {
+		return matchesQuery("go", "go/format", "json", "yaml", "markdown")
+	}, func() {
+		a.lspSectionHeader(locales.LspSectionBuiltin(), locales.LspSectionBuiltinHint())
+		a.settingsCard(func() {
+			builtins := []struct{ title, detail, key string }{
+				{"Go · go/format", locales.LspBuiltinGoDetail(), "go"},
+				{"JSON", locales.LspBuiltinJSONDetail(), "json"},
+				{locales.LspBuiltinDocsName(), locales.LspBuiltinDocsDetail(), "yaml markdown"},
+			}
+			shown := 0
+			for _, b := range builtins {
+				item := b
+				ui.Show(func() bool { return matchesQuery(item.title, item.key) }, func() {
+					if shown > 0 {
+						a.settingsInsetDivider()
+					}
+					shown++
+					ui.Row().Style(s.Width(s.Fill), s.MinHeight(languageRowHeight), s.Padding(8, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+							ui.Text(item.title).Style(s.FontSize(13), s.FontWeight(500))
+							ui.Text(item.detail).Style(s.FontSize(smallFontSize-0.5), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+						})
+						a.statusPill(locales.LspBuiltinBadge(), func() s.Color { return a.currentPalette().added })
+					})
+				})
+			}
 		})
 	})
+
+	// Group 2: Installed & ready servers on this Mac.
+	readyMemo := ui.NewMemoFunc(func() []lsp.Language {
+		p.revSig.Get()
+		var out []lsp.Language
+		for _, lang := range p.languages {
+			if p.installed[lang.ID] && matchesQuery(lang.Name, lang.Server.Name, lang.ID) {
+				out = append(out, lang)
+			}
+		}
+		return out
+	}, nil)
+	a.lspSectionHeader(locales.LspSectionReady(), locales.LspSectionReadyHint())
+	a.settingsCard(func() {
+		ui.DynamicOn(func() bool { return len(readyMemo.Get()) == 0 }, func(empty bool) {
+			if empty {
+				ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 16), s.Align(s.Center)).Children(func() {
+					label := locales.LspNoReadyMatches()
+					if !p.checked {
+						label = locales.LanguageChecking()
+					}
+					ui.Text(label).Style(s.FontSize(smallFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+				})
+				return
+			}
+			ui.For(readyMemo, func(l lsp.Language) string { return l.ID }, func(language lsp.Language) {
+				ui.Show(func() bool {
+					return slices.IndexFunc(readyMemo.Get(), func(it lsp.Language) bool { return it.ID == language.ID }) > 0
+				}, a.settingsInsetDivider)
+				a.readyLanguageRow(language)
+			})
+		})
+	})
+
+	// Group 3: Recommended servers available for one-click install (NO fake switches).
+	recMemo := ui.NewMemoFunc(func() []lsp.Language {
+		p.revSig.Get()
+		var out []lsp.Language
+		for _, lang := range p.languages {
+			if !p.installed[lang.ID] && slices.Contains(featuredLanguageIDs, lang.ID) && matchesQuery(lang.Name, lang.Server.Name, lang.ID) {
+				out = append(out, lang)
+			}
+		}
+		return out
+	}, nil)
+	a.lspSectionHeader(locales.LspSectionRecommended(), locales.LspSectionRecommendedHint())
+	a.settingsCard(func() {
+		ui.DynamicOn(func() bool { return len(recMemo.Get()) == 0 }, func(empty bool) {
+			if empty {
+				ui.Row().Style(s.Width(s.Fill), s.MinHeight(44), s.Padding(8, 16), s.Align(s.Center)).Children(func() {
+					ui.Text(locales.LspAllRecommendedReady()).Style(s.FontSize(smallFontSize), s.TextColor(func() s.Color { return a.currentPalette().muted }))
+				})
+				return
+			}
+			ui.For(recMemo, func(l lsp.Language) string { return l.ID }, func(language lsp.Language) {
+				ui.Show(func() bool {
+					return slices.IndexFunc(recMemo.Get(), func(it lsp.Language) bool { return it.ID == language.ID }) > 0
+				}, a.settingsInsetDivider)
+				a.installLanguageRow(language)
+			})
+		})
+	})
+
+	// Group 4: Collapsible catalog of remaining & custom languages.
+	extraMemo := ui.NewMemoFunc(func() []lsp.Language {
+		p.revSig.Get()
+		var out []lsp.Language
+		for _, lang := range p.languages {
+			isExtra := (!p.installed[lang.ID] && !slices.Contains(featuredLanguageIDs, lang.ID)) || lang.Custom
+			if isExtra && matchesQuery(lang.Name, lang.Server.Name, lang.ID) {
+				out = append(out, lang)
+			}
+		}
+		return out
+	}, nil)
+	ui.Show(func() bool { return len(extraMemo.Get()) > 0 }, func() {
+		a.settingsCard(func() {
+			hovered := ui.NewSignal(false)
+			isOpenFn := func() bool {
+				return p.extraOpenSig.Get() || strings.TrimSpace(p.querySig.Get()) != ""
+			}
+			ui.ButtonBase().Role(ui.RoleButton).Label(func() string {
+				return locales.LspMoreLanguages(strconv.Itoa(len(extraMemo.Get())))
+			}).Style(
+				s.Width(s.Fill),
+				s.Height(42),
+				s.Padding(0, 16),
+				s.Align(s.Center),
+				s.Justify(s.Start),
+				s.Background(func() s.Color {
+					if hovered.Get() {
+						return a.currentPalette().glassHover
+					}
+					return s.Transparent
+				}),
+			).OnHover(hovered.Set).OnClick(func() {
+				next := !p.extraOpen
+				p.extraOpen = next
+				p.extraOpenSig.Set(next)
+			}).Children(func() {
+				ui.Text(func() string {
+					return locales.LspMoreLanguages(strconv.Itoa(len(extraMemo.Get())))
+				}).Style(s.FontSize(smallFontSize), s.FontWeight(500), s.TextColor(func() s.Color { return a.currentPalette().muted }), s.Grow(1))
+				chromeIconBound(symChevronDown, 12, func() s.Color { return a.currentPalette().muted })
+			})
+			ui.Show(isOpenFn, func() {
+				ui.For(extraMemo, func(l lsp.Language) string { return l.ID }, func(language lsp.Language) {
+					a.settingsInsetDivider()
+					if p.installed[language.ID] {
+						a.readyLanguageRow(language)
+					} else {
+						a.installLanguageRow(language)
+					}
+				})
+			})
+		})
+	})
+
 	a.languagesFooterView()
 }
 
-func (a *App) languageRowView(language lsp.Language) {
+func (a *App) lspSectionHeader(title string, hint string) {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 4, 0, 4), s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(
+			s.FontSize(smallFontSize),
+			s.FontWeight(600),
+			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+		)
+		ui.Spacer()
+		if hint != "" {
+			ui.Text(hint).Style(
+				s.FontSize(smallFontSize-1),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			)
+		}
+	})
+}
+
+func (a *App) readyLanguageRow(language lsp.Language) {
 	id := language.ID
 	onSig := ui.NewSignal(!slices.Contains(a.settings.DisabledLanguages, id))
 	ui.Watch(func() bool {
@@ -191,103 +456,137 @@ func (a *App) languageRowView(language lsp.Language) {
 			a.setLanguageEnabled(id, enabled)
 		}
 	})
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(languageRowHeight), s.Gap(12), s.Padding(10, 16), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+	isRunningFn := func() bool {
+		a.definition.revSig.Get()
+		d := a.activeDocument()
+		if d == nil || a.definition.pool == nil || a.definition.pool.StartCount() == 0 {
+			return false
+		}
+		return a.definition.pool.IsRunning(language.Server, d.absolutePath(a.root))
+	}
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(languageRowHeight), s.Gap(12), s.Padding(8, 16), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
-				ui.Text(language.Name).Style(s.FontSize(13.5), s.FontWeight(500), s.MaxLines(1))
+				ui.Box().Style(
+					s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true),
+					s.Background(func() s.Color {
+						if isRunningFn() {
+							return a.currentPalette().added
+						}
+						return a.activeAccent()
+					}),
+				)
+				ui.Text(language.Name).Style(s.FontSize(13), s.FontWeight(500), s.MaxLines(1))
 				if language.Custom {
 					a.statusPill(locales.LanguageCustom(), a.activeAccent)
 				}
+				ui.Show(isRunningFn, func() {
+					a.statusPill(locales.LspStatusRunning(), a.activeAccent)
+				}, func() {
+					a.statusPill(locales.LspStatusStandby(), func() s.Color { return a.currentPalette().muted })
+				})
 			})
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(
-					s.Width(6),
-					s.Height(6),
-					s.Radius(3),
-					s.Background(func() s.Color {
-						a.languages.revSig.Get()
-						colors := a.currentPalette()
-						switch {
-						case !a.languages.checked:
-							return a.activeAccent().Alpha(0.75)
-						case a.languages.installed[id]:
-							if colors.added.A != 0 {
-								return colors.added
-							}
-							return s.Hex("#129b58")
-						default:
-							return colors.muted.Alpha(0.45)
-						}
-					}),
-					s.NoShrink(true),
-				)
-				ui.Text(func() string {
-					a.languages.revSig.Get()
-					return language.Server.Name + " · " + a.languageStatus(language)
-				}).Style(
-					s.FontSize(smallFontSize-0.5),
-					s.TextColor(func() s.Color { return a.currentPalette().muted }),
-					s.MaxLines(1),
-				)
+			ui.Text(language.Server.Name).Style(
+				s.FontSize(smallFontSize-0.5),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.MaxLines(1),
+			)
+		})
+		ui.Show(isRunningFn, func() {
+			a.settingsGhostButton(locales.LspRestartShort(), func() {
+				if d := a.activeDocument(); d != nil {
+					a.restartLSPForDocument(d)
+				}
 			})
 		})
-		a.languageInstallView(language)
 		ui.Switch(onSig, language.Name)
 	})
 }
 
-func (a *App) languageStatus(language lsp.Language) string {
-	switch {
-	case !a.languages.checked:
-		return locales.LanguageChecking()
-	case a.languages.installed[language.ID]:
-		return locales.LanguageInstalled()
-	default:
-		return locales.LanguageNotInstalled()
-	}
-}
-
-// languageInstallView offers the install command of a server that is missing.
-func (a *App) languageInstallView(language lsp.Language) {
+func (a *App) installLanguageRow(language lsp.Language) {
 	page := &a.languages
-	ui.Show(func() bool {
+	installingFn := func() bool {
 		page.revSig.Get()
-		return page.checked && !page.installed[language.ID] && language.Server.Install != ""
-	}, func() {
-		a.settingsGhostButton(func() string {
-			if page.copiedSig.Get() == language.ID {
-				return locales.CopiedToClipboard()
-			}
-			return locales.CopyInstallCommand()
-		}, func() {
-			ui.Current().WriteClipboard(language.Server.Install)
-			page.setCopied(language.ID)
+		return page.installing[language.ID]
+	}
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(languageRowHeight), s.Gap(10), s.Padding(8, 16), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+				ui.Text(language.Name).Style(s.FontSize(13), s.FontWeight(500), s.MaxLines(1))
+				if language.Custom {
+					a.statusPill(locales.LanguageCustom(), a.activeAccent)
+				}
+			})
+			ui.Text(language.Server.Name).Style(
+				s.FontSize(smallFontSize-0.5),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.MaxLines(1),
+			)
 		})
+		if language.Server.Install != "" {
+			ui.Show(installingFn, func() {
+				a.statusPill(locales.LspInstalling(), a.activeAccent)
+			}, func() {
+				a.settingsGhostButton(func() string {
+					if page.copiedSig.Get() == language.ID {
+						return locales.CopiedToClipboard()
+					}
+					return locales.CopyInstallCommand()
+				}, func() {
+					ui.Current().WriteClipboard(language.Server.Install)
+					page.setCopied(language.ID)
+				})
+				hovered := ui.NewSignal(false)
+				ui.ButtonBase().Role(ui.RoleButton).Label(locales.LspInstallNow()).Style(
+					s.Height(26),
+					s.Padding(0, 12),
+					s.Radius(radiusPill),
+					s.NoShrink(true),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					ui.Animate(motionMicro),
+					s.Background(func() s.Color {
+						if hovered.Get() {
+							return a.activeAccent().Alpha(0.88)
+						}
+						return a.activeAccent()
+					}),
+				).OnHover(hovered.Set).OnClick(func() {
+					a.startInstallLanguage(language)
+				}).Children(func() {
+					ui.Text(locales.LspInstallNow()).Style(
+						s.FontSize(smallFontSize-0.5),
+						s.FontWeight(600),
+						s.TextColor(func() s.Color { return a.currentPalette().accentText }),
+					)
+				})
+			})
+		}
 	})
 }
 
 func (a *App) languagesFooterView() {
-	a.settingsCardElement().Style(s.Padding(14, 16), s.Gap(12)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 2, 0, 2), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Text(locales.LanguageConfigHint()).Style(
-			s.FontSize(smallFontSize),
+			s.FontSize(smallFontSize-1),
 			s.TextColor(func() s.Color { return a.currentPalette().muted }),
+			s.Grow(1),
+			s.Shrink(1),
+			s.MinWidth(0),
 		)
-		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Spacer()
-			a.settingsGhostButton(func() string {
-				if a.languages.copiedSig.Get() == copiedExample {
-					return locales.CopiedToClipboard()
-				}
-				return locales.CopyExample()
-			}, func() {
-				ui.Current().WriteClipboard(lsp.ConfigExample)
-				a.languages.setCopied(copiedExample)
-			})
-			if a.languageFile != "" {
-				a.glassActionButton(locales.OpenLanguageConfig(), func() {
-					a.openLanguageConfig()
-				})
+		a.settingsGhostButton(func() string {
+			if a.languages.copiedSig.Get() == copiedExample {
+				return locales.CopiedToClipboard()
 			}
+			return locales.CopyExample()
+		}, func() {
+			ui.Current().WriteClipboard(lsp.ConfigExample)
+			a.languages.setCopied(copiedExample)
 		})
+		if a.languageFile != "" {
+			a.settingsGhostButton(locales.OpenLanguageConfig(), func() {
+				a.openLanguageConfig()
+			})
+		}
 	})
 }

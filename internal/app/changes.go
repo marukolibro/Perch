@@ -1492,10 +1492,11 @@ func (a *App) changeBarView(change review.Change) {
 	r := &a.review
 	ui.Row().Style(
 		s.Width(s.Fill),
-		s.Height(pathBarHeight+10),
+		s.Height(headerHeight),
 		s.NoShrink(true),
 		s.Gap(6),
-		s.Padding(0, 10, 0, 14),
+		s.PaddingStart(14),
+		s.PaddingEnd(10),
 		s.Align(s.Center),
 		s.BorderColor(func() s.Color { return a.currentPalette().border }),
 		s.BorderWidth(0, 0, 1, 0),

@@ -33,9 +33,26 @@ type Theme string
 
 // The themes to choose from.
 const (
-	ThemePerch Theme = "perch"
-	ThemePaper Theme = "paper"
-	ThemeWarm  Theme = "warm"
+	ThemeAlabaster Theme = "alabaster"
+	ThemeEditorial Theme = "editorial"
+	ThemeNordic    Theme = "nordic"
+	ThemeRose      Theme = "rose"
+	ThemeMatcha    Theme = "matcha"
+	ThemeNoir      Theme = "noir"
+)
+
+// Accent is the custom accent color override for selections, carets, and primary actions.
+type Accent string
+
+// The accent choices to choose from.
+const (
+	AccentAuto    Accent = "auto"
+	AccentBlue    Accent = "blue"
+	AccentIndigo  Accent = "indigo"
+	AccentEmerald Accent = "emerald"
+	AccentAmber   Accent = "amber"
+	AccentRose    Accent = "rose"
+	AccentSlate   Accent = "slate"
 )
 
 // Material is the window backdrop and floating control material on macOS.
@@ -71,14 +88,18 @@ var TabSizes = []int{0, 2, 4, 8}
 
 // Settings are the preferences of every window.
 type Settings struct {
-	Appearance   Appearance   `json:"appearance"`
-	Theme        Theme        `json:"theme"`
-	Material     Material     `json:"material"`
-	FontSize     int          `json:"fontSize"`
-	TabSize      int          `json:"tabSize"`
-	WordWrap     bool         `json:"wordWrap"`
-	MarkdownView MarkdownView `json:"markdownView"`
-	DiffLayout   DiffLayout   `json:"diffLayout"`
+	Appearance    Appearance   `json:"appearance"`
+	Theme         Theme        `json:"theme"`
+	Accent        Accent       `json:"accent"`
+	Material      Material     `json:"material"`
+	FontSize      int          `json:"fontSize"`
+	TabSize       int          `json:"tabSize"`
+	WordWrap      bool         `json:"wordWrap"`
+	SmoothCaret   bool         `json:"smoothCaret"`
+	BracketColors bool         `json:"bracketColors"`
+	Minimap       bool         `json:"minimap"`
+	MarkdownView  MarkdownView `json:"markdownView"`
+	DiffLayout    DiffLayout   `json:"diffLayout"`
 	// Shortcuts holds only overrides, keyed by command ID. An empty value unbinds it.
 	Shortcuts map[string]string `json:"shortcuts,omitempty"`
 	// DisabledLanguages are the IDs of the language servers turned off.
@@ -88,12 +109,16 @@ type Settings struct {
 // Default returns the settings of a first launch.
 func Default() Settings {
 	return Settings{
-		Appearance:   AppearanceSystem,
-		Theme:        ThemePerch,
-		Material:     MaterialGlass,
-		FontSize:     DefaultFontSize,
-		MarkdownView: MarkdownPreview,
-		DiffLayout:   DiffUnified,
+		Appearance:    AppearanceSystem,
+		Theme:         ThemeAlabaster,
+		Accent:        AccentAuto,
+		Material:      MaterialGlass,
+		FontSize:      DefaultFontSize,
+		SmoothCaret:   true,
+		BracketColors: true,
+		Minimap:       false,
+		MarkdownView:  MarkdownPreview,
+		DiffLayout:    DiffUnified,
 	}
 }
 
@@ -103,8 +128,18 @@ func valid(s Settings) Settings {
 	if !slices.Contains([]Appearance{AppearanceSystem, AppearanceLight, AppearanceDark}, s.Appearance) {
 		s.Appearance = defaults.Appearance
 	}
-	if !slices.Contains([]Theme{ThemePerch, ThemePaper, ThemeWarm}, s.Theme) {
+	// Migrate legacy theme IDs smoothly.
+	switch s.Theme {
+	case "perch":
+		s.Theme = ThemeAlabaster
+	case "paper", "warm":
+		s.Theme = ThemeEditorial
+	}
+	if !slices.Contains([]Theme{ThemeAlabaster, ThemeEditorial, ThemeNordic, ThemeRose, ThemeMatcha, ThemeNoir}, s.Theme) {
 		s.Theme = defaults.Theme
+	}
+	if !slices.Contains([]Accent{AccentAuto, AccentBlue, AccentIndigo, AccentEmerald, AccentAmber, AccentRose, AccentSlate}, s.Accent) {
+		s.Accent = defaults.Accent
 	}
 	if !slices.Contains([]Material{MaterialGlass, MaterialSidebar, MaterialSolid}, s.Material) {
 		s.Material = defaults.Material
