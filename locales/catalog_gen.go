@@ -6645,3 +6645,423 @@ func FileTypesPresetEnv() string {
 func (msgs Messages) FileTypesPresetEnv() string {
 	return Catalog.Format(msgs.locale, "fileTypesPresetEnv", nil)
 }
+
+// GitSectionHistory says "History"
+// in the language the app shows.
+func GitSectionHistory() string {
+	return Catalog.Say("gitSectionHistory", nil)
+}
+
+// GitSectionHistory says "History"
+// in the language of msgs.
+func (msgs Messages) GitSectionHistory() string {
+	return Catalog.Format(msgs.locale, "gitSectionHistory", nil)
+}
+
+// GitSectionChanges says "Changes"
+// in the language the app shows.
+func GitSectionChanges() string {
+	return Catalog.Say("gitSectionChanges", nil)
+}
+
+// GitSectionChanges says "Changes"
+// in the language of msgs.
+func (msgs Messages) GitSectionChanges() string {
+	return Catalog.Format(msgs.locale, "gitSectionChanges", nil)
+}
+
+// GitNavWorkspace says "Workspace"
+// in the language the app shows.
+func GitNavWorkspace() string {
+	return Catalog.Say("gitNavWorkspace", nil)
+}
+
+// GitNavWorkspace says "Workspace"
+// in the language of msgs.
+func (msgs Messages) GitNavWorkspace() string {
+	return Catalog.Format(msgs.locale, "gitNavWorkspace", nil)
+}
+
+// GitLocalBranches says "Local Branches"
+// in the language the app shows.
+func GitLocalBranches() string {
+	return Catalog.Say("gitLocalBranches", nil)
+}
+
+// GitLocalBranches says "Local Branches"
+// in the language of msgs.
+func (msgs Messages) GitLocalBranches() string {
+	return Catalog.Format(msgs.locale, "gitLocalBranches", nil)
+}
+
+// GitRemoteBranches says "Remotes"
+// in the language the app shows.
+func GitRemoteBranches() string {
+	return Catalog.Say("gitRemoteBranches", nil)
+}
+
+// GitRemoteBranches says "Remotes"
+// in the language of msgs.
+func (msgs Messages) GitRemoteBranches() string {
+	return Catalog.Format(msgs.locale, "gitRemoteBranches", nil)
+}
+
+// GitTags says "Tags"
+// in the language the app shows.
+func GitTags() string {
+	return Catalog.Say("gitTags", nil)
+}
+
+// GitTags says "Tags"
+// in the language of msgs.
+func (msgs Messages) GitTags() string {
+	return Catalog.Format(msgs.locale, "gitTags", nil)
+}
+
+// GitStashes says "Stashes"
+// in the language the app shows.
+func GitStashes() string {
+	return Catalog.Say("gitStashes", nil)
+}
+
+// GitStashes says "Stashes"
+// in the language of msgs.
+func (msgs Messages) GitStashes() string {
+	return Catalog.Format(msgs.locale, "gitStashes", nil)
+}
+
+// GitWorkingTreeClean says "Clean"
+// in the language the app shows.
+func GitWorkingTreeClean() string {
+	return Catalog.Say("gitWorkingTreeClean", nil)
+}
+
+// GitWorkingTreeClean says "Clean"
+// in the language of msgs.
+func (msgs Messages) GitWorkingTreeClean() string {
+	return Catalog.Format(msgs.locale, "gitWorkingTreeClean", nil)
+}
+
+// GitWorkingTreeChanges says "Working Tree"
+// in the language the app shows.
+func GitWorkingTreeChanges() string {
+	return Catalog.Say("gitWorkingTreeChanges", nil)
+}
+
+// GitWorkingTreeChanges says "Working Tree"
+// in the language of msgs.
+func (msgs Messages) GitWorkingTreeChanges() string {
+	return Catalog.Format(msgs.locale, "gitWorkingTreeChanges", nil)
+}
+
+// GitSearchCommitsPlaceholder says "Search commits, author, or hash…"
+// in the language the app shows.
+func GitSearchCommitsPlaceholder() string {
+	return Catalog.Say("gitSearchCommitsPlaceholder", nil)
+}
+
+// GitSearchCommitsPlaceholder says "Search commits, author, or hash…"
+// in the language of msgs.
+func (msgs Messages) GitSearchCommitsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "gitSearchCommitsPlaceholder", nil)
+}
+
+// GitScopeAll says "All Branches"
+// in the language the app shows.
+func GitScopeAll() string {
+	return Catalog.Say("gitScopeAll", nil)
+}
+
+// GitScopeAll says "All Branches"
+// in the language of msgs.
+func (msgs Messages) GitScopeAll() string {
+	return Catalog.Format(msgs.locale, "gitScopeAll", nil)
+}
+
+// GitScopeHead says "Current Branch"
+// in the language the app shows.
+func GitScopeHead() string {
+	return Catalog.Say("gitScopeHead", nil)
+}
+
+// GitScopeHead says "Current Branch"
+// in the language of msgs.
+func (msgs Messages) GitScopeHead() string {
+	return Catalog.Format(msgs.locale, "gitScopeHead", nil)
+}
+
+// GitJumpToHead says "Jump to HEAD"
+// in the language the app shows.
+func GitJumpToHead() string {
+	return Catalog.Say("gitJumpToHead", nil)
+}
+
+// GitJumpToHead says "Jump to HEAD"
+// in the language of msgs.
+func (msgs Messages) GitJumpToHead() string {
+	return Catalog.Format(msgs.locale, "gitJumpToHead", nil)
+}
+
+// GitToggleInspector says "Toggle Commit Details"
+// in the language the app shows.
+func GitToggleInspector() string {
+	return Catalog.Say("gitToggleInspector", nil)
+}
+
+// GitToggleInspector says "Toggle Commit Details"
+// in the language of msgs.
+func (msgs Messages) GitToggleInspector() string {
+	return Catalog.Format(msgs.locale, "gitToggleInspector", nil)
+}
+
+// GitColGraphCommit says "Graph & Commit"
+// in the language the app shows.
+func GitColGraphCommit() string {
+	return Catalog.Say("gitColGraphCommit", nil)
+}
+
+// GitColGraphCommit says "Graph & Commit"
+// in the language of msgs.
+func (msgs Messages) GitColGraphCommit() string {
+	return Catalog.Format(msgs.locale, "gitColGraphCommit", nil)
+}
+
+// GitColAuthor says "Author"
+// in the language the app shows.
+func GitColAuthor() string {
+	return Catalog.Say("gitColAuthor", nil)
+}
+
+// GitColAuthor says "Author"
+// in the language of msgs.
+func (msgs Messages) GitColAuthor() string {
+	return Catalog.Format(msgs.locale, "gitColAuthor", nil)
+}
+
+// GitColTime says "Time"
+// in the language the app shows.
+func GitColTime() string {
+	return Catalog.Say("gitColTime", nil)
+}
+
+// GitColTime says "Time"
+// in the language of msgs.
+func (msgs Messages) GitColTime() string {
+	return Catalog.Format(msgs.locale, "gitColTime", nil)
+}
+
+// GitColHash says "Hash"
+// in the language the app shows.
+func GitColHash() string {
+	return Catalog.Say("gitColHash", nil)
+}
+
+// GitColHash says "Hash"
+// in the language of msgs.
+func (msgs Messages) GitColHash() string {
+	return Catalog.Format(msgs.locale, "gitColHash", nil)
+}
+
+// GitCommitCount says "{count, plural, one {# commit} other {# commits}}"
+// in the language the app shows.
+func GitCommitCount(count int) string {
+	return Catalog.Say("gitCommitCount", map[string]any{"count": count})
+}
+
+// GitCommitCount says "{count, plural, one {# commit} other {# commits}}"
+// in the language of msgs.
+func (msgs Messages) GitCommitCount(count int) string {
+	return Catalog.Format(msgs.locale, "gitCommitCount", map[string]any{"count": count})
+}
+
+// GitSelectCommitHint says "Select a commit to inspect its changes"
+// in the language the app shows.
+func GitSelectCommitHint() string {
+	return Catalog.Say("gitSelectCommitHint", nil)
+}
+
+// GitSelectCommitHint says "Select a commit to inspect its changes"
+// in the language of msgs.
+func (msgs Messages) GitSelectCommitHint() string {
+	return Catalog.Format(msgs.locale, "gitSelectCommitHint", nil)
+}
+
+// GitCopyHash says "Copy Commit Hash"
+// in the language the app shows.
+func GitCopyHash() string {
+	return Catalog.Say("gitCopyHash", nil)
+}
+
+// GitCopyHash says "Copy Commit Hash"
+// in the language of msgs.
+func (msgs Messages) GitCopyHash() string {
+	return Catalog.Format(msgs.locale, "gitCopyHash", nil)
+}
+
+// GitCopyShortHash says "Copy Short Hash"
+// in the language the app shows.
+func GitCopyShortHash() string {
+	return Catalog.Say("gitCopyShortHash", nil)
+}
+
+// GitCopyShortHash says "Copy Short Hash"
+// in the language of msgs.
+func (msgs Messages) GitCopyShortHash() string {
+	return Catalog.Format(msgs.locale, "gitCopyShortHash", nil)
+}
+
+// GitCopySubject says "Copy Commit Subject"
+// in the language the app shows.
+func GitCopySubject() string {
+	return Catalog.Say("gitCopySubject", nil)
+}
+
+// GitCopySubject says "Copy Commit Subject"
+// in the language of msgs.
+func (msgs Messages) GitCopySubject() string {
+	return Catalog.Format(msgs.locale, "gitCopySubject", nil)
+}
+
+// GitCopyBranchName says "Copy Branch Name"
+// in the language the app shows.
+func GitCopyBranchName() string {
+	return Catalog.Say("gitCopyBranchName", nil)
+}
+
+// GitCopyBranchName says "Copy Branch Name"
+// in the language of msgs.
+func (msgs Messages) GitCopyBranchName() string {
+	return Catalog.Format(msgs.locale, "gitCopyBranchName", nil)
+}
+
+// GitCompareWithBranch says "Compare with Working Tree"
+// in the language the app shows.
+func GitCompareWithBranch() string {
+	return Catalog.Say("gitCompareWithBranch", nil)
+}
+
+// GitCompareWithBranch says "Compare with Working Tree"
+// in the language of msgs.
+func (msgs Messages) GitCompareWithBranch() string {
+	return Catalog.Format(msgs.locale, "gitCompareWithBranch", nil)
+}
+
+// GitViewBranchHistory says "View Branch History"
+// in the language the app shows.
+func GitViewBranchHistory() string {
+	return Catalog.Say("gitViewBranchHistory", nil)
+}
+
+// GitViewBranchHistory says "View Branch History"
+// in the language of msgs.
+func (msgs Messages) GitViewBranchHistory() string {
+	return Catalog.Format(msgs.locale, "gitViewBranchHistory", nil)
+}
+
+// GitParentsLabel says "Parents"
+// in the language the app shows.
+func GitParentsLabel() string {
+	return Catalog.Say("gitParentsLabel", nil)
+}
+
+// GitParentsLabel says "Parents"
+// in the language of msgs.
+func (msgs Messages) GitParentsLabel() string {
+	return Catalog.Format(msgs.locale, "gitParentsLabel", nil)
+}
+
+// GitChangedFilesCount says "{count, plural, one {# file} other {# files}}"
+// in the language the app shows.
+func GitChangedFilesCount(count int) string {
+	return Catalog.Say("gitChangedFilesCount", map[string]any{"count": count})
+}
+
+// GitChangedFilesCount says "{count, plural, one {# file} other {# files}}"
+// in the language of msgs.
+func (msgs Messages) GitChangedFilesCount(count int) string {
+	return Catalog.Format(msgs.locale, "gitChangedFilesCount", map[string]any{"count": count})
+}
+
+// GitFilterFilesPlaceholder says "Filter files…"
+// in the language the app shows.
+func GitFilterFilesPlaceholder() string {
+	return Catalog.Say("gitFilterFilesPlaceholder", nil)
+}
+
+// GitFilterFilesPlaceholder says "Filter files…"
+// in the language of msgs.
+func (msgs Messages) GitFilterFilesPlaceholder() string {
+	return Catalog.Format(msgs.locale, "gitFilterFilesPlaceholder", nil)
+}
+
+// GitNoMatchingFiles says "No matching files"
+// in the language the app shows.
+func GitNoMatchingFiles() string {
+	return Catalog.Say("gitNoMatchingFiles", nil)
+}
+
+// GitNoMatchingFiles says "No matching files"
+// in the language of msgs.
+func (msgs Messages) GitNoMatchingFiles() string {
+	return Catalog.Format(msgs.locale, "gitNoMatchingFiles", nil)
+}
+
+// GitSelectFileHint says "Select a file to inspect its diff"
+// in the language the app shows.
+func GitSelectFileHint() string {
+	return Catalog.Say("gitSelectFileHint", nil)
+}
+
+// GitSelectFileHint says "Select a file to inspect its diff"
+// in the language of msgs.
+func (msgs Messages) GitSelectFileHint() string {
+	return Catalog.Format(msgs.locale, "gitSelectFileHint", nil)
+}
+
+// GitStartReviewing says "Inspect First File"
+// in the language the app shows.
+func GitStartReviewing() string {
+	return Catalog.Say("gitStartReviewing", nil)
+}
+
+// GitStartReviewing says "Inspect First File"
+// in the language of msgs.
+func (msgs Messages) GitStartReviewing() string {
+	return Catalog.Format(msgs.locale, "gitStartReviewing", nil)
+}
+
+// GitRefresh says "Refresh Git"
+// in the language the app shows.
+func GitRefresh() string {
+	return Catalog.Say("gitRefresh", nil)
+}
+
+// GitRefresh says "Refresh Git"
+// in the language of msgs.
+func (msgs Messages) GitRefresh() string {
+	return Catalog.Format(msgs.locale, "gitRefresh", nil)
+}
+
+// GitOverviewSummary says "{count, plural, one {# changed file} other {# changed files}}"
+// in the language the app shows.
+func GitOverviewSummary(count int) string {
+	return Catalog.Say("gitOverviewSummary", map[string]any{"count": count})
+}
+
+// GitOverviewSummary says "{count, plural, one {# changed file} other {# changed files}}"
+// in the language of msgs.
+func (msgs Messages) GitOverviewSummary(count int) string {
+	return Catalog.Format(msgs.locale, "gitOverviewSummary", map[string]any{"count": count})
+}
+
+// GitNoMatchingCommits says "No matching commits."
+// in the language the app shows.
+func GitNoMatchingCommits() string {
+	return Catalog.Say("gitNoMatchingCommits", nil)
+}
+
+// GitNoMatchingCommits says "No matching commits."
+// in the language of msgs.
+func (msgs Messages) GitNoMatchingCommits() string {
+	return Catalog.Format(msgs.locale, "gitNoMatchingCommits", nil)
+}

@@ -958,11 +958,25 @@ func (a *App) navCapsuleButton(ico chromeIcon, label string, enabledFn func() bo
 
 func (a *App) stageRightControls() {
 	ui.Show(func() bool {
+		a.sidebarTabSig.Get()
+		a.rootSig.Get()
+		a.review.revSig.Get()
+		return a.showsGitWorkspace()
+	}, func() {
+		a.modePillSwitcher(a.review.sectionSig, a.setGitSection, []modeOption{
+			{value: gitSectionHistory, label: locales.GitSectionHistory()},
+			{value: gitSectionChanges, label: locales.GitSectionChanges()},
+		})
+		a.sidebarGlassIconButton(symRefresh, locales.GitRefresh(), a.refreshGitAll)
+	})
+	ui.Show(func() bool {
+		a.sidebarTabSig.Get()
+		a.rootSig.Get()
 		a.review.revSig.Get()
 		a.review.selectedSig.Get()
 		a.history.revSig.Get()
 		a.history.selectedSig.Get()
-		return !a.showsChange() && !a.showsCommit()
+		return !a.showsGitWorkspace() && !a.showsChange() && !a.showsCommit()
 	}, func() {
 		ui.DynamicOn(func() string {
 			a.docsRevSig.Get()

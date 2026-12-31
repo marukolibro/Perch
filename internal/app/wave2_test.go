@@ -78,6 +78,7 @@ func TestChangesUnreadFilterAndDirBatchReview(t *testing.T) {
 	settleChanges(t, a, tester, posted)
 
 	// Mark entire pkg directory reviewed.
+	a.openGitChanges(compareReview)
 	a.review.treeView = true
 	a.review.unreadOnly = true
 	a.setDirReviewed("pkg", true)

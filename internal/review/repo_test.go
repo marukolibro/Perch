@@ -146,6 +146,119 @@ func TestRenamesShowOnce(t *testing.T) {
 	}
 }
 
+func TestReadRefsAndLogFiltered(t *testing.T) {
+	ctx := context.Background()
+	root := newRepository(t)
+	run(t, root, "branch", "-M", "main")
+	run(t, root, "tag", "v0.1.0")
+	run(t, root, "switch", "--quiet", "-c", "feat/graph")
+	write(t, root, "feat.go", "package feat\n")
+	run(t, root, "add", "feat.go")
+	run(t, root, "commit", "--quiet", "-m", "feat: add graph engine")
+	run(t, root, "switch", "--quiet", "main")
+	write(t, root, "main.go", "package main\n")
+	run(t, root, "add", "main.go")
+	run(t, root, "commit", "--quiet", "-m", "chore: update main")
+	run(t, root, "merge", "--no-ff", "--quiet", "feat/graph", "-m", "merge feat/graph")
+
+	// Create a stash entry.
+	write(t, root, "main.go", "package main\n// stashed\n")
+	run(t, root, "stash", "push", "--quiet", "-m", "wip note")
+
+	// Create a fake internal perch snapshot ref to verify it never leaks into history or refs.
+	treeOut, err := git(ctx, root, readOnlyEnv, "rev-parse", "HEAD^{tree}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, root, "update-ref", "refs/perch/review/deadbeef/base", string(treeOut[:len(treeOut)-1]))
+
+	refs, err := ReadRefs(ctx, root)
+	if err != nil {
+		t.Fatalf("ReadRefs: %v", err)
+	}
+	if len(refs.Local) != 2 {
+		t.Fatalf("local branches = %+v, want 2", refs.Local)
+	}
+	foundMain := false
+	for _, b := range refs.Local {
+		if b.Name == "main" && b.Current {
+			foundMain = true
+		}
+	}
+	if !foundMain {
+		t.Fatalf("expected main to be marked Current in %+v", refs.Local)
+	}
+	if len(refs.Tags) != 1 || refs.Tags[0].Name != "v0.1.0" {
+		t.Fatalf("tags = %+v, want [v0.1.0]", refs.Tags)
+	}
+	if len(refs.Stashes) != 1 || refs.Stashes[0].Ref != "stash@{0}" {
+		t.Fatalf("stashes = %+v, want stash@{0}", refs.Stashes)
+	}
+	flat := BranchesFromRefs(refs)
+	if !slices.Contains(flat, "main") || !slices.Contains(flat, "feat/graph") {
+		t.Fatalf("BranchesFromRefs = %v", flat)
+	}
+
+	allCommits, err := LogFiltered(ctx, root, LogOptions{Scope: LogAllRefs, Count: 20})
+	if err != nil {
+		t.Fatalf("LogFiltered all: %v", err)
+	}
+	if len(allCommits) != 4 {
+		t.Fatalf("all commits = %d (%+v), want 4", len(allCommits), allCommits)
+	}
+	merge := allCommits[0]
+	if len(merge.Parents) != 2 {
+		t.Fatalf("merge commit parents = %v, want 2", merge.Parents)
+	}
+	hasHead, hasMain := false, false
+	for _, r := range merge.RefList {
+		if r.Kind == RefHead && r.Name == "HEAD" {
+			hasHead = true
+		}
+		if r.Kind == RefLocal && r.Name == "main" {
+			hasMain = true
+		}
+		if r.Name == "refs/perch/review/deadbeef/base" {
+			t.Fatalf("internal perch ref leaked: %+v", merge.RefList)
+		}
+	}
+	if !hasHead || !hasMain {
+		t.Fatalf("merge RefList = %+v, want HEAD and main", merge.RefList)
+	}
+
+	branchOnly, err := LogFiltered(ctx, root, LogOptions{Scope: LogRef, Ref: "feat/graph", Count: 20})
+	if err != nil {
+		t.Fatalf("LogFiltered ref: %v", err)
+	}
+	if len(branchOnly) != 2 || branchOnly[0].Subject != "feat: add graph engine" {
+		t.Fatalf("feat/graph commits = %+v, want 2 starting with feat", branchOnly)
+	}
+
+	searched, err := LogFiltered(ctx, root, LogOptions{Scope: LogAllRefs, Query: "graph engine", Count: 20})
+	if err != nil {
+		t.Fatalf("LogFiltered query: %v", err)
+	}
+	if len(searched) != 1 || searched[0].Subject != "feat: add graph engine" {
+		t.Fatalf("searched commits = %+v, want [feat: add graph engine]", searched)
+	}
+
+	detail, err := ReadCommit(ctx, root, merge.Hash)
+	if err != nil {
+		t.Fatalf("ReadCommit merge: %v", err)
+	}
+	if len(detail.Parents) != 2 || detail.Short != merge.Short || detail.Author == "" {
+		t.Fatalf("merge detail = %+v", detail)
+	}
+
+	byHash, err := LogFiltered(ctx, root, LogOptions{Scope: LogAllRefs, Query: branchOnly[0].Short[:5], Count: 20})
+	if err != nil {
+		t.Fatalf("LogFiltered hash: %v", err)
+	}
+	if len(byHash) == 0 || byHash[0].Hash != branchOnly[0].Hash {
+		t.Fatalf("hash search = %+v, want %s", byHash, branchOnly[0].Hash)
+	}
+}
+
 func summary(changes []Change) []string {
 	letters := map[Kind]string{Modified: "M", Added: "A", Deleted: "D", Untracked: "U", Renamed: "R"}
 	lines := make([]string, 0, len(changes))

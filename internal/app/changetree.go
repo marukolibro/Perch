@@ -38,18 +38,35 @@ type changeTreeNode struct {
 	unread int
 }
 
-// visibleChanges returns the changes shown under the current filter.
-func (r *changesPanel) visibleChanges() []review.Change {
-	if r.compare != compareReview || !r.unreadOnly {
-		return r.listing.Changes
+// filterChanges filters changes by case-insensitive substring match against
+// Path or OldPath.
+func filterChanges(changes []review.Change, query string) []review.Change {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return changes
 	}
-	filtered := make([]review.Change, 0, len(r.listing.Changes))
-	for _, change := range r.listing.Changes {
-		if !change.Reviewed {
+	filtered := make([]review.Change, 0, len(changes))
+	for _, change := range changes {
+		if strings.Contains(strings.ToLower(change.Path), q) || (change.OldPath != "" && strings.Contains(strings.ToLower(change.OldPath), q)) {
 			filtered = append(filtered, change)
 		}
 	}
 	return filtered
+}
+
+// visibleChanges returns the changes shown under the current unread and path filters.
+func (r *changesPanel) visibleChanges() []review.Change {
+	changes := r.listing.Changes
+	if r.compare == compareReview && r.unreadOnly {
+		filtered := make([]review.Change, 0, len(changes))
+		for _, change := range changes {
+			if !change.Reviewed {
+				filtered = append(filtered, change)
+			}
+		}
+		changes = filtered
+	}
+	return filterChanges(changes, r.fileFilter)
 }
 
 // buildChangeTreeRows groups changes into a directory tree with single-child
@@ -181,65 +198,6 @@ func (a *App) setDirReviewed(dir string, reviewed bool) {
 			return store.MarkReviewed(ctx, version, marked)
 		}
 		return store.MarkUnreviewed(ctx, marked)
-	})
-}
-
-// changesToolbarView shows the review progress, thin progress bar, and the tree / unread toggles.
-func (a *App) changesToolbarView() {
-	r := &a.review
-	reviewingFn := func() bool { return r.compareSig.Get() == compareReview }
-	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(5), s.Padding(0, 10, 6, 12)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center)).Children(func() {
-			ui.Show(reviewingFn, func() {
-				ui.Text(func() string {
-					r.revSig.Get()
-					changes := r.listing.Changes
-					read := len(changes) - unreadCount(changes)
-					return locales.ReviewProgress(read, len(changes))
-				}).Style(
-					s.FontSize(smallFontSize-1),
-					s.TextColor(func() s.Color { return a.currentPalette().muted }),
-					s.MaxLines(1),
-					s.Shrink(1),
-				)
-			})
-			ui.Spacer()
-			ui.Show(reviewingFn, func() {
-				a.pathBarButton(symEyeOff, locales.HideReviewed(), r.unreadOnlySig.Get, func() {
-					r.setUnreadOnly(!r.unreadOnlySig.Peek())
-				})
-			})
-			a.pathBarButton(symTree, locales.ChangeViewTree(), r.treeViewSig.Get, func() {
-				r.setTreeView(!r.treeViewSig.Peek())
-			})
-		})
-		ui.Show(func() bool {
-			r.revSig.Get()
-			return r.compareSig.Get() == compareReview && len(r.listing.Changes) > 0
-		}, func() {
-			ui.Box().Style(
-				s.Width(s.Fill),
-				s.Height(3),
-				s.Radius(2),
-				s.Background(func() s.Color { return a.currentPalette().glassHover }),
-				s.Overflow(s.Clip),
-			).Children(func() {
-				ui.Box().Style(
-					s.Width(func() s.Length {
-						r.revSig.Get()
-						changes := r.listing.Changes
-						if len(changes) == 0 {
-							return s.Percent(0)
-						}
-						read := len(changes) - unreadCount(changes)
-						return s.Percent(float32(read) / float32(len(changes)) * 100)
-					}),
-					s.Height(s.Fill),
-					s.Radius(2),
-					s.Background(func() s.Color { return a.activeAccent() }),
-				)
-			})
-		})
 	})
 }
 

@@ -718,5 +718,61 @@
   "fileTypesFailed": "Could not update handler for {name}",
   "fileTypesPresetText": "Plain Text",
   "fileTypesPresetLog": "Logs",
-  "fileTypesPresetEnv": "Env & INI"
+  "fileTypesPresetEnv": "Env & INI",
+  "gitSectionHistory": "History",
+  "gitSectionChanges": "Changes",
+  "gitNavWorkspace": "Workspace",
+  "gitLocalBranches": "Local Branches",
+  "gitRemoteBranches": "Remotes",
+  "gitTags": "Tags",
+  "gitStashes": "Stashes",
+  "gitWorkingTreeClean": "Clean",
+  "gitWorkingTreeChanges": "Working Tree",
+  "gitSearchCommitsPlaceholder": "Search commits, author, or hash…",
+  "gitScopeAll": "All Branches",
+  "gitScopeHead": "Current Branch",
+  "gitJumpToHead": "Jump to HEAD",
+  "gitToggleInspector": "Toggle Commit Details",
+  "gitColGraphCommit": "Graph & Commit",
+  "gitColAuthor": "Author",
+  "gitColTime": "Time",
+  "gitColHash": "Hash",
+  "gitCommitCount": "{count, plural, one {# commit} other {# commits}}",
+  "@gitCommitCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "gitSelectCommitHint": "Select a commit to inspect its changes",
+  "gitCopyHash": "Copy Commit Hash",
+  "gitCopyShortHash": "Copy Short Hash",
+  "gitCopySubject": "Copy Commit Subject",
+  "gitCopyBranchName": "Copy Branch Name",
+  "gitCompareWithBranch": "Compare with Working Tree",
+  "gitViewBranchHistory": "View Branch History",
+  "gitParentsLabel": "Parents",
+  "gitChangedFilesCount": "{count, plural, one {# file} other {# files}}",
+  "@gitChangedFilesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "gitFilterFilesPlaceholder": "Filter files…",
+  "gitNoMatchingFiles": "No matching files",
+  "gitSelectFileHint": "Select a file to inspect its diff",
+  "gitStartReviewing": "Inspect First File",
+  "gitRefresh": "Refresh Git",
+  "gitOverviewSummary": "{count, plural, one {# changed file} other {# changed files}}",
+  "@gitOverviewSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "gitNoMatchingCommits": "No matching commits."
 }

@@ -126,12 +126,13 @@ func (a *App) singleIsland(content func()) {
 }
 
 type stageLayoutKey struct {
-	change     bool
-	commit     bool
-	split      bool
-	treeRev    uint64
-	mdSplit    bool
-	activePath string
+	gitWorkspace bool
+	change       bool
+	commit       bool
+	split        bool
+	treeRev      uint64
+	mdSplit      bool
+	activePath   string
 }
 
 // stageAreaView lays out the stage under the header: one floating island, or
@@ -139,18 +140,21 @@ type stageLayoutKey struct {
 func (a *App) stageAreaView() {
 	keyFn := func() stageLayoutKey {
 		a.docsRevSig.Get()
+		a.sidebarTabSig.Get()
+		a.rootSig.Get()
 		a.review.revSig.Get()
 		a.review.selectedSig.Get()
 		a.history.revSig.Get()
 		a.history.selectedSig.Get()
 		treeRev := a.panes.treeRev.Get()
 		k := stageLayoutKey{
-			change:  a.showsChange(),
-			commit:  a.showsCommit(),
-			split:   a.panes.isSplit(),
-			treeRev: treeRev,
+			gitWorkspace: a.showsGitWorkspace(),
+			change:       a.showsChange(),
+			commit:       a.showsCommit(),
+			split:        a.panes.isSplit(),
+			treeRev:      treeRev,
 		}
-		if !k.change && !k.commit && !k.split {
+		if !k.gitWorkspace && !k.change && !k.commit && !k.split {
 			if d := a.activeDocument(); d != nil {
 				if d.markdownViewSig != nil {
 					d.markdownViewSig.Get()
@@ -162,6 +166,10 @@ func (a *App) stageAreaView() {
 		return k
 	}
 	ui.DynamicOn(keyFn, func(k stageLayoutKey) {
+		if k.gitWorkspace {
+			a.singleIsland(a.gitStageView)
+			return
+		}
 		d := a.activeDocument()
 		if k.change || k.commit {
 			a.singleIsland(func() { a.singleIslandContentView(d) })
@@ -548,11 +556,13 @@ func (a *App) tabViewIn(leaf *paneNode, index int, inIsland bool) {
 	d := leaf.tabs[index].doc
 	hovered := ui.NewSignal(false)
 	tabActiveFn := func() bool {
+		a.sidebarTabSig.Get()
+		a.rootSig.Get()
 		a.review.revSig.Get()
 		a.review.selectedSig.Get()
 		a.history.revSig.Get()
 		a.history.selectedSig.Get()
-		inGitView := a.showsChange() || a.showsCommit()
+		inGitView := a.showsGitWorkspace() || a.showsChange() || a.showsCommit()
 		return index == leaf.activeSig.Get() && !inGitView
 	}
 	paneFocusedFn := func() bool { return leaf.id == a.panes.focusedSig.Get() }

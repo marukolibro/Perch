@@ -48,7 +48,18 @@ const (
 	kindLetterWidth     float32       = 10
 	// initialChangesShare is the percentage of the Git page the changes take
 	// above the history at first.
-	initialChangesShare float32 = 50
+	initialChangesShare      float32 = 50
+	initialChangesFilesWidth float32 = 296
+	changesSummaryBarHeight  float32 = 44
+	changesFileBarHeight     float32 = 34
+	changeBarHeight          float32 = 38
+	autoExpandRefLimit       int     = 8
+)
+
+// Sections of the Git workspace stage.
+const (
+	gitSectionHistory int = 0
+	gitSectionChanges int = 1
 )
 
 // What the Git page compares the work tree with, as indexes of its switch.
@@ -71,6 +82,8 @@ type gitReading struct {
 	listing     review.Listing
 	head        review.Head
 	hasHead     bool
+	refs        review.RepoRefs
+	hasRefs     bool
 	branches    []string
 	hasBranches bool
 	worktrees   []review.Worktree
@@ -106,15 +119,25 @@ type changesPanel struct {
 	failure          string
 
 	compare int
+	section int
 	// branch is the branch compareBranch compares with.
-	branch    string
-	branches  []string
-	worktrees []review.Worktree
+	branch               string
+	branches             []string
+	refs                 review.RepoRefs
+	refsAutoExpanded     bool
+	localOpen            bool
+	remoteOpen           bool
+	tagsOpen             bool
+	stashesOpen          bool
+	worktreesSectionOpen bool
+	worktrees            []review.Worktree
 	// worktreesOpen controls the popover listing linked worktrees.
 	worktreesOpen bool
 	head          review.Head
 	// split is the share of the page the changes take above the history.
-	split float32
+	split      float32
+	filesWidth float32
+	fileFilter string
 
 	treeView      bool
 	unreadOnly    bool
@@ -153,8 +176,16 @@ type changesPanel struct {
 	unreadSig        *ui.Signal[int]
 	readGenSig       *ui.Signal[uint64]
 	splitSig         *ui.Signal[float32]
+	filesWidthSig    *ui.Signal[float32]
+	fileFilterSig    *ui.Signal[string]
+	sectionSig       *ui.Signal[int]
 	compareSig       *ui.Signal[int]
 	branchSig        *ui.Signal[string]
+	localOpenSig     *ui.Signal[bool]
+	remoteOpenSig    *ui.Signal[bool]
+	tagsOpenSig      *ui.Signal[bool]
+	stashesOpenSig   *ui.Signal[bool]
+	wtSectionOpenSig *ui.Signal[bool]
 	treeViewSig      *ui.Signal[bool]
 	unreadOnlySig    *ui.Signal[bool]
 	worktreesOpenSig *ui.Signal[bool]
@@ -177,11 +208,39 @@ func (r *changesPanel) initSignals() {
 	if r.splitSig == nil {
 		r.splitSig = ui.NewSignal(initialChangesShare)
 	}
+	if r.filesWidthSig == nil {
+		r.filesWidth = initialChangesFilesWidth
+		r.filesWidthSig = ui.NewSignal(initialChangesFilesWidth)
+	}
+	if r.fileFilterSig == nil {
+		r.fileFilterSig = ui.NewSignal(r.fileFilter)
+	}
+	if r.sectionSig == nil {
+		r.sectionSig = ui.NewSignal(r.section)
+	}
 	if r.compareSig == nil {
 		r.compareSig = ui.NewSignal(r.compare)
 	}
 	if r.branchSig == nil {
 		r.branchSig = ui.NewSignal(r.branch)
+	}
+	if r.localOpenSig == nil {
+		r.localOpen = true
+		r.localOpenSig = ui.NewSignal(true)
+	}
+	if r.remoteOpenSig == nil {
+		r.remoteOpenSig = ui.NewSignal(r.remoteOpen)
+	}
+	if r.tagsOpenSig == nil {
+		r.tagsOpenSig = ui.NewSignal(r.tagsOpen)
+	}
+	if r.stashesOpenSig == nil {
+		r.stashesOpen = true
+		r.stashesOpenSig = ui.NewSignal(true)
+	}
+	if r.wtSectionOpenSig == nil {
+		r.worktreesSectionOpen = true
+		r.wtSectionOpenSig = ui.NewSignal(true)
 	}
 	if r.treeViewSig == nil {
 		r.treeViewSig = ui.NewSignal(r.treeView)
@@ -195,6 +254,50 @@ func (r *changesPanel) initSignals() {
 	if r.viewSig == nil {
 		r.viewSig = ui.NewSignal(r.view)
 	}
+}
+
+func (r *changesPanel) setSection(section int) {
+	r.initSignals()
+	r.section = section
+	r.sectionSig.Set(section)
+	r.bump()
+}
+
+func (r *changesPanel) setFileFilter(query string) {
+	r.initSignals()
+	r.fileFilter = query
+	r.fileFilterSig.Set(query)
+	r.bump()
+}
+
+func (r *changesPanel) setLocalOpen(open bool) {
+	r.initSignals()
+	r.localOpen = open
+	r.localOpenSig.Set(open)
+}
+
+func (r *changesPanel) setRemoteOpen(open bool) {
+	r.initSignals()
+	r.remoteOpen = open
+	r.remoteOpenSig.Set(open)
+}
+
+func (r *changesPanel) setTagsOpen(open bool) {
+	r.initSignals()
+	r.tagsOpen = open
+	r.tagsOpenSig.Set(open)
+}
+
+func (r *changesPanel) setStashesOpen(open bool) {
+	r.initSignals()
+	r.stashesOpen = open
+	r.stashesOpenSig.Set(open)
+}
+
+func (r *changesPanel) setWorktreesSectionOpen(open bool) {
+	r.initSignals()
+	r.worktreesSectionOpen = open
+	r.wtSectionOpenSig.Set(open)
 }
 
 func (r *changesPanel) bump() {
@@ -389,10 +492,14 @@ func (a *App) stopChanges() {
 	r.staleWhileHidden = false
 	r.failure = ""
 	r.branches = nil
+	r.refs = review.RepoRefs{}
+	r.refsAutoExpanded = false
 	r.worktrees = nil
 	r.head = review.Head{}
 	r.split = initialChangesShare
 	r.splitSig.Set(initialChangesShare)
+	r.filesWidth = initialChangesFilesWidth
+	r.filesWidthSig.Set(initialChangesFilesWidth)
 	r.collapsedDirs = nil
 	r.running = false
 	r.again = false
@@ -409,8 +516,15 @@ func (a *App) stopChanges() {
 	r.reopen = nil
 	r.baselineKey = lineBaselineKey{}
 	r.landing = landNowhere
+	r.setSection(gitSectionHistory)
 	r.setCompare(compareReview)
 	r.setBranch("")
+	r.setFileFilter("")
+	r.setLocalOpen(true)
+	r.setRemoteOpen(false)
+	r.setTagsOpen(false)
+	r.setStashesOpen(true)
+	r.setWorktreesSectionOpen(true)
 	r.setTreeView(false)
 	r.setUnreadOnly(false)
 	r.setWorktreesOpen(false)
@@ -506,8 +620,10 @@ func readGitPage(ctx context.Context, store *review.Store, root string, request 
 			reading.hasHead = true
 		}
 	}
-	if branches, err := review.Branches(ctx, root); err == nil {
-		reading.branches = branches
+	if refs, err := review.ReadRefs(ctx, root); err == nil {
+		reading.refs = refs
+		reading.hasRefs = true
+		reading.branches = review.BranchesFromRefs(refs)
 		reading.hasBranches = true
 	} else {
 		if ctx.Err() != nil {
@@ -515,7 +631,7 @@ func readGitPage(ctx context.Context, store *review.Store, root string, request 
 			return reading
 		}
 		branchesErr = err
-		slog.Warn("list branches", "root", root, "error", err)
+		slog.Warn("list refs", "root", root, "error", err)
 	}
 	if worktrees, err := review.Worktrees(ctx, root); err == nil {
 		reading.worktrees = worktrees
@@ -571,6 +687,14 @@ func (a *App) changesListed(ctx context.Context, request compareRequest, reading
 	r.failure = ""
 	if reading.hasHead {
 		r.head = reading.head
+	}
+	if reading.hasRefs {
+		r.refs = reading.refs
+		if !r.refsAutoExpanded {
+			r.refsAutoExpanded = true
+			r.setRemoteOpen(len(r.refs.Remote) <= autoExpandRefLimit)
+			r.setTagsOpen(len(r.refs.Tags) <= autoExpandRefLimit)
+		}
 	}
 	if reading.hasBranches {
 		r.branches = reading.branches
@@ -740,6 +864,7 @@ func (a *App) selectChange(relPath string) {
 	}
 	a.closeChange()
 	a.closeCommit()
+	a.review.setSection(gitSectionChanges)
 	a.review.setSelected(relPath)
 	a.loadSides(change)
 }
@@ -760,10 +885,55 @@ func (a *App) showsChange() bool {
 	return a.sidebarTab == sidebarChanges && a.review.selected != ""
 }
 
-// leaveGitView puts away the change or commit the main area shows.
+// showsGitWorkspace reports whether the full-stage Git workspace occupies the
+// main floating island.
+func (a *App) showsGitWorkspace() bool {
+	return a.root != "" && a.sidebarTab == sidebarChanges && !a.review.notRepository
+}
+
+// setGitSection switches between the History graph and Changes review views.
+func (a *App) setGitSection(section int) {
+	a.review.setSection(section)
+}
+
+// openGitChanges shows the Changes & Review workspace in the given compare mode.
+func (a *App) openGitChanges(compare int) {
+	r := &a.review
+	a.closeCommit()
+	r.setSection(gitSectionChanges)
+	if r.compare != compare {
+		r.setCompare(compare)
+		a.chooseCompare()
+	}
+}
+
+// compareWithBranch opens the Changes workspace comparing the working tree
+// against branch.
+func (a *App) compareWithBranch(branch string) {
+	r := &a.review
+	a.closeCommit()
+	r.setSection(gitSectionChanges)
+	r.setBranch(branch)
+	r.setCompare(compareBranch)
+	a.chooseCompare()
+}
+
+// refreshGitAll reloads repository refs, changes, and commit history.
+func (a *App) refreshGitAll() {
+	a.refreshChanges()
+	a.reloadHistory()
+}
+
+// leaveGitView puts away the change or commit the main area shows and leaves
+// the Git workspace tab while preserving sidebarHidden.
 func (a *App) leaveGitView() {
 	a.closeChange()
 	a.closeCommit()
+	if a.sidebarTab == sidebarChanges {
+		wasShowing := a.showsChangesPanel()
+		a.setSidebarTab(sidebarFiles)
+		a.followGitPageVisibility(wasShowing)
+	}
 }
 
 // loadSides reads the texts of a change off the main thread.
@@ -1112,57 +1282,255 @@ func unreadCount(changes []review.Change) int {
 	return count
 }
 
-// changesPanelView builds the Git page: the branch, what the work tree is
-// compared with and its changes, and the history below them.
+// changesPanelView renders the repository navigator in the sidebar.
 func (a *App) changesPanelView() {
-	r := &a.review
-	ui.Watch(r.splitSig.Get, func(share float32, _ float32) {
-		r.split = share
-	})
-	ui.DynamicOn(func() bool {
-		r.revSig.Get()
-		return r.notRepository
-	}, func(notRepo bool) {
-		if notRepo {
-			a.panelMessageView(locales.ChangesNeedGit())
+	a.gitNavigatorView()
+}
+
+// gitStageView renders the active Git workspace inside the main floating island.
+func (a *App) gitStageView() {
+	ui.DynamicOn(a.review.sectionSig.Get, func(section int) {
+		if section == gitSectionChanges {
+			a.gitChangesStageView()
 			return
 		}
-		ui.Column().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			a.headView()
-			a.compareView()
-			ui.SplitVerticalPercent(r.splitSig, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.changeListView() })
-			}, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.historyView() })
-			}).Reset(initialChangesShare).Style(s.Grow(1), s.Width(s.Fill))
+		a.gitHistoryStageView()
+	})
+}
+
+// gitChangesStageView renders the Changes & Review workspace: a top summary
+// and mode bar above a resizable [changed files | diff / overview] split.
+func (a *App) gitChangesStageView() {
+	r := &a.review
+	ui.Watch(r.compareSig.Get, func(next int, prev int) {
+		if next != prev && next != r.compare {
+			r.compare = next
+			a.chooseCompare()
+		}
+	})
+	ui.Watch(r.branchSig.Get, func(next string, prev string) {
+		if next != prev && next != r.branch {
+			r.branch = next
+			a.chooseCompare()
+		}
+	})
+	ui.Watch(r.filesWidthSig.Get, func(width float32, _ float32) {
+		r.filesWidth = width
+	})
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		a.changesSummaryBarView()
+		ui.DynamicOn(func() string {
+			r.revSig.Get()
+			return changesMessage(r)
+		}, func(message string) {
+			if message != "" {
+				a.panelMessageView(message)
+				return
+			}
+			ui.Split(r.filesWidthSig, a.changesFilesPaneView, a.changesRightPaneView).
+				Reset(initialChangesFilesWidth).
+				Limits(ui.SplitLimits{FirstMin: 210, FirstMax: 480, SecondMin: 300}).
+				Style(s.Grow(1), s.Width(s.Fill))
 		})
 	})
 }
 
-// panelMessageView fills a part of the sidebar with a message.
-func (a *App) panelMessageView(message string) {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(0, 20)).Children(func() {
-		ui.Text(message).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }), s.TextAlign(s.Center))
-		a.reopenReviewView()
+func changeStatsTotal(changes []review.Change) (added int, removed int) {
+	for _, change := range changes {
+		added += change.Added
+		removed += change.Removed
+	}
+	return added, removed
+}
+
+func (a *App) statsSummaryView(added int, removed int) {
+	if added == 0 && removed == 0 {
+		return
+	}
+	ui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		if added > 0 {
+			ui.Textf("+%d", added).Style(
+				s.Font("monospace"),
+				s.FontSize(smallFontSize-1),
+				s.FontWeight(500),
+				s.TextColor(func() s.Color { return a.currentPalette().added }),
+				s.NoShrink(true),
+			)
+		}
+		if removed > 0 {
+			ui.Textf("−%d", removed).Style(
+				s.Font("monospace"),
+				s.FontSize(smallFontSize-1),
+				s.FontWeight(500),
+				s.TextColor(func() s.Color { return a.currentPalette().danger }),
+				s.NoShrink(true),
+			)
+		}
 	})
 }
 
-func (a *App) changeListView() {
+func (a *App) changesSummaryBarView() {
 	r := &a.review
-	ui.DynamicOn(func() string {
-		r.revSig.Get()
-		return changesMessage(r)
-	}, func(message string) {
-		if message != "" {
-			a.panelMessageView(message)
-			return
-		}
-		a.changesToolbarView()
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Height(changesSummaryBarHeight),
+		s.NoShrink(true),
+		s.Gap(10),
+		s.Padding(0, 12),
+		s.Align(s.Center),
+		s.Background(func() s.Color { return a.currentPalette().elevated.Alpha(0.45) }),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		s.BorderWidth(0, 0, 1, 0),
+	).Children(func() {
+		ui.Box().Style(s.MinWidth(296), s.NoShrink(true)).Children(func() {
+			a.compareSwitchView(r.compareSig)
+		})
+		ui.Show(func() bool {
+			r.revSig.Get()
+			return r.compareSig.Get() == compareBranch && len(r.branches) > 0
+		}, func() {
+			ui.Select(r.branchSig, func() []string {
+				r.revSig.Get()
+				return otherBranches(r.branches, r.head.Branch)
+			}).Style(s.Width(160), s.NoShrink(true))
+		})
+		ui.DynamicOn(func() struct {
+			compare int
+			total   int
+			read    int
+			added   int
+			removed int
+		} {
+			r.revSig.Get()
+			added, removed := changeStatsTotal(r.listing.Changes)
+			return struct {
+				compare int
+				total   int
+				read    int
+				added   int
+				removed int
+			}{
+				compare: r.compare,
+				total:   len(r.listing.Changes),
+				read:    len(r.listing.Changes) - unreadCount(r.listing.Changes),
+				added:   added,
+				removed: removed,
+			}
+		}, func(st struct {
+			compare int
+			total   int
+			read    int
+			added   int
+			removed int
+		}) {
+			if st.total == 0 {
+				return
+			}
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				if st.compare == compareReview {
+					ui.Text(locales.ReviewProgress(st.read, st.total)).Style(
+						s.FontSize(smallFontSize-1),
+						s.TextColor(func() s.Color { return a.currentPalette().muted }),
+						s.SingleLine(true),
+					)
+					ui.Box().Style(
+						s.Width(84),
+						s.Height(5),
+						s.Radius(3),
+						s.Background(func() s.Color { return a.currentPalette().glassHover }),
+						s.Overflow(s.Clip),
+					).Children(func() {
+						ui.Box().Style(
+							s.Width(s.Percent(float32(st.read)/float32(st.total)*100)),
+							s.Height(s.Fill),
+							s.Radius(3),
+							s.Background(a.activeAccent),
+						)
+					})
+				} else {
+					ui.Text(locales.GitChangedFilesCount(st.total)).Style(
+						s.FontSize(smallFontSize-1),
+						s.TextColor(func() s.Color { return a.currentPalette().muted }),
+						s.SingleLine(true),
+					)
+				}
+				a.statsSummaryView(st.added, st.removed)
+			})
+		})
+		ui.Spacer()
+		ui.Show(func() bool { return r.compareSig.Get() == compareReview }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Show(func() bool {
+					r.revSig.Get()
+					return r.reopen != nil
+				}, func() {
+					a.glassActionButton(locales.ReopenReview(), func() {
+						a.reopenReview()
+					})
+				})
+				ui.DynamicOn(func() int {
+					r.revSig.Get()
+					if len(r.listing.Changes) == 0 {
+						return 0
+					}
+					if unreadCount(r.listing.Changes) > 0 {
+						return 1
+					}
+					return 2
+				}, func(state int) {
+					switch state {
+					case 1:
+						a.glassActionButton(locales.MarkAllReviewed(), func() {
+							a.markAllReviewed()
+						})
+					case 2:
+						a.glassTintButton(locales.FinishReview(), func() {
+							a.finishReview()
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
+func (a *App) changesFilesPaneView() {
+	r := &a.review
+	reviewingFn := func() bool { return r.compareSig.Get() == compareReview }
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		s.BorderWidth(0, 1, 0, 0),
+	).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Height(changesFileBarHeight),
+			s.NoShrink(true),
+			s.Gap(4),
+			s.Padding(0, 6, 0, 8),
+			s.Align(s.Center),
+			s.BorderColor(func() s.Color { return a.currentPalette().border }),
+			s.BorderWidth(0, 0, 1, 0),
+		).Children(func() {
+			a.inlineFilterBox(r.fileFilterSig, locales.GitFilterFilesPlaceholder(), r.setFileFilter)
+			ui.Show(reviewingFn, func() {
+				a.pathBarButton(symEyeOff, locales.HideReviewed(), r.unreadOnlySig.Get, func() {
+					r.setUnreadOnly(!r.unreadOnlySig.Peek())
+				})
+			})
+			a.pathBarButton(symTree, locales.ChangeViewTree(), r.treeViewSig.Get, func() {
+				r.setTreeView(!r.treeViewSig.Peek())
+			})
+		})
 		ui.DynamicOn(func() int {
 			r.revSig.Get()
 			shown := r.visibleChanges()
 			if len(shown) == 0 {
-				return 1
+				if r.compare == compareReview && r.unreadOnly && unreadCount(r.listing.Changes) == 0 && strings.TrimSpace(r.fileFilter) == "" {
+					return 1
+				}
+				return 3
 			}
 			if r.treeViewSig.Get() {
 				return 2
@@ -1172,6 +1540,8 @@ func (a *App) changeListView() {
 			switch mode {
 			case 1:
 				a.panelMessageView(locales.AllFilesReviewed())
+			case 3:
+				a.panelMessageView(locales.GitNoMatchingFiles())
 			case 2:
 				ui.List(func() []changeTreeRow {
 					r.revSig.Get()
@@ -1183,7 +1553,7 @@ func (a *App) changeListView() {
 					return "f:" + row.change.Path
 				}, func(row changeTreeRow, _ ui.ListRow) {
 					a.changeTreeRowView(row)
-				}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6))
+				}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4, 6))
 			default:
 				ui.List(func() []review.Change {
 					r.revSig.Get()
@@ -1192,12 +1562,207 @@ func (a *App) changeListView() {
 					return change.Path
 				}, func(change review.Change, _ ui.ListRow) {
 					a.changeRowView(change)
-				}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6))
+				}).Style(s.Grow(1), s.Width(s.Fill), s.Padding(4, 6))
 			}
 		})
-		ui.Show(func() bool { return r.compareSig.Get() == compareReview }, func() {
-			a.changesFooterView()
+	})
+}
+
+func (a *App) inlineFilterBox(sig *ui.Signal[string], placeholder string, onChange func(string)) {
+	ui.Row().Style(
+		s.Grow(1),
+		s.Shrink(1),
+		s.MinWidth(0),
+		s.Height(24),
+		s.Padding(0, 6),
+		s.Gap(5),
+		s.Align(s.Center),
+		s.Radius(radiusSmall),
+		s.Background(func() s.Color { return a.currentPalette().elevated }),
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color { return a.currentPalette().border }),
+		focusWithinBorder(a.activeAccent),
+	).Children(func() {
+		chromeIconBound(symSearch, 11.5, func() s.Color { return a.currentPalette().muted })
+		ui.TextInputBase(sig).
+			Placeholder(placeholder).
+			OnChange(func() {
+				onChange(sig.Peek())
+			}).
+			Label(placeholder).
+			Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.FontSize(smallFontSize-1))
+		ui.Show(func() bool { return sig.Get() != "" }, func() {
+			ui.ButtonBase().Role(ui.RoleButton).Label(locales.ClearSearch()).
+				Style(
+					s.Width(16), s.Height(16),
+					s.Align(s.Center), s.Justify(s.Center),
+					s.Radius(radiusSmall),
+					s.NoShrink(true),
+					hoverBg(func() s.Color { return a.currentPalette().glassHover }),
+				).
+				OnClick(func() { onChange("") }).
+				Children(func() {
+					chromeIconBound(symClose, 9.5, func() s.Color { return a.currentPalette().muted })
+				})
 		})
+	})
+}
+
+func (a *App) changesRightPaneView() {
+	r := &a.review
+	ui.DynamicOn(func() bool {
+		r.revSig.Get()
+		return r.selectedSig.Get() != ""
+	}, func(hasSelected bool) {
+		if !hasSelected {
+			a.changesOverviewView()
+			return
+		}
+		a.changeView()
+	})
+}
+
+func (a *App) changesOverviewView() {
+	r := &a.review
+	ui.Column().Style(
+		s.Grow(1),
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Padding(24),
+	).Children(func() {
+		ui.Column().Style(
+			s.Width(380),
+			s.Gap(14),
+			s.Padding(22, 24),
+			s.Radius(radiusCard),
+			s.Background(func() s.Color { return a.currentPalette().elevated.Alpha(0.65) }),
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color { return a.currentPalette().border }),
+			s.Align(s.Center),
+		).Children(func() {
+			chromeIconBound(symGit, 24, a.activeAccent)
+			ui.Text(func() string {
+				r.revSig.Get()
+				return locales.GitOverviewSummary(len(r.listing.Changes))
+			}).Style(s.FontSize(15), s.FontWeight(600))
+			ui.DynamicOn(func() struct {
+				added     int
+				removed   int
+				modified  int
+				addedF    int
+				deleted   int
+				renamed   int
+				untracked int
+			} {
+				r.revSig.Get()
+				var out struct {
+					added     int
+					removed   int
+					modified  int
+					addedF    int
+					deleted   int
+					renamed   int
+					untracked int
+				}
+				for _, c := range r.listing.Changes {
+					out.added += c.Added
+					out.removed += c.Removed
+					switch c.Kind {
+					case review.Added:
+						out.addedF++
+					case review.Deleted:
+						out.deleted++
+					case review.Renamed:
+						out.renamed++
+					case review.Untracked:
+						out.untracked++
+					default:
+						out.modified++
+					}
+				}
+				return out
+			}, func(st struct {
+				added     int
+				removed   int
+				modified  int
+				addedF    int
+				deleted   int
+				renamed   int
+				untracked int
+			}) {
+				a.statsSummaryView(st.added, st.removed)
+				ui.Row().Style(s.Wrap(true), s.Gap(6), s.Justify(s.Center)).Children(func() {
+					a.statusBreakdownChip("M", st.modified, func() s.Color { return a.currentPalette().warning })
+					a.statusBreakdownChip("A", st.addedF, func() s.Color { return a.currentPalette().added })
+					a.statusBreakdownChip("D", st.deleted, func() s.Color { return a.currentPalette().danger })
+					a.statusBreakdownChip("R", st.renamed, a.activeAccent)
+					a.statusBreakdownChip("U", st.untracked, func() s.Color { return a.currentPalette().str })
+				})
+			})
+			ui.Text(locales.GitSelectFileHint()).Style(
+				s.FontSize(smallFontSize),
+				s.TextColor(func() s.Color { return a.currentPalette().muted }),
+				s.TextAlign(s.Center),
+			)
+			ui.Show(func() bool {
+				r.revSig.Get()
+				return len(r.listing.Changes) > 0
+			}, func() {
+				a.glassTintButton(locales.GitStartReviewing(), func() {
+					if target := firstFileToInspect(r.visibleChanges(), r.listing.Changes); target != "" {
+						a.selectChange(target)
+					}
+				})
+			})
+		})
+	})
+}
+
+func (a *App) statusBreakdownChip(letter string, count int, colorFn func() s.Color) {
+	if count <= 0 {
+		return
+	}
+	ui.Row().Style(
+		s.Gap(4),
+		s.Padding(2, 8),
+		s.Radius(radiusPill),
+		s.Align(s.Center),
+		s.Background(func() s.Color { return colorFn().Alpha(0.12) }),
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color { return colorFn().Alpha(0.30) }),
+	).Children(func() {
+		ui.Text(letter).Style(s.Font("monospace"), s.FontSize(smallFontSize-1), s.FontWeight(600), s.TextColor(colorFn))
+		ui.Textf("%d", count).Style(s.FontSize(smallFontSize-1), s.FontWeight(500), s.TextColor(colorFn))
+	})
+}
+
+func firstFileToInspect(visible []review.Change, all []review.Change) string {
+	for _, c := range visible {
+		if !c.Reviewed {
+			return c.Path
+		}
+	}
+	if len(visible) > 0 {
+		return visible[0].Path
+	}
+	for _, c := range all {
+		if !c.Reviewed {
+			return c.Path
+		}
+	}
+	if len(all) > 0 {
+		return all[0].Path
+	}
+	return ""
+}
+
+// panelMessageView fills a part of the sidebar with a message.
+func (a *App) panelMessageView(message string) {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(0, 20)).Children(func() {
+		ui.Text(message).Style(s.TextColor(func() s.Color { return a.currentPalette().muted }), s.TextAlign(s.Center))
+		a.reopenReviewView()
 	})
 }
 
@@ -1219,26 +1784,6 @@ func changesMessage(r *changesPanel) string {
 	default:
 		return locales.NoChanges()
 	}
-}
-
-func (a *App) changesFooterView() {
-	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(6), s.Padding(8, 10)).Children(func() {
-		a.reopenReviewView()
-		ui.DynamicOn(func() bool {
-			a.review.revSig.Get()
-			return unreadCount(a.review.listing.Changes) > 0
-		}, func(hasUnread bool) {
-			if hasUnread {
-				a.sidebarGlassActionButton(locales.MarkAllReviewed(), func() {
-					a.markAllReviewed()
-				}).Style(s.Width(s.Fill))
-				return
-			}
-			a.glassTintButton(locales.FinishReview(), func() {
-				a.finishReview()
-			}).Style(s.Width(s.Fill))
-		})
-	})
 }
 
 // reopenReviewView offers to undo finishing the last review.
@@ -1522,7 +2067,7 @@ func (a *App) changeBarView(change review.Change) {
 	r := &a.review
 	ui.Row().Style(
 		s.Width(s.Fill),
-		s.Height(headerHeight),
+		s.Height(changeBarHeight),
 		s.NoShrink(true),
 		s.Gap(6),
 		s.PaddingStart(14),

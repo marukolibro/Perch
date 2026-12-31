@@ -68,6 +68,10 @@ var (
 	symEqualize     = chromeIcon{"square.grid.2x2", iconEqualize}
 	symDownload     = chromeIcon{"arrow.down.circle.fill", iconRefresh}
 	symBrowser      = chromeIcon{"globe", iconBrowser}
+	symCopy         = chromeIcon{"doc.on.doc", iconCopy}
+	symTag          = chromeIcon{"tag", iconTag}
+	symStash        = chromeIcon{"tray.full", iconStash}
+	symRemote       = chromeIcon{"cloud", iconRemote}
 )
 
 // vibrancyFor maps Perch's material preference to the native window vibrancy.

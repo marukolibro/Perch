@@ -1182,6 +1182,7 @@ func TestReviewFollowsAgentWorkToTheEnd(t *testing.T) {
 	t.Cleanup(a.stopChanges)
 	tester.Frame()
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 
 	writeFile(t, root, "a.go", "package a\n\nfunc Agent() {}\n")
@@ -1249,6 +1250,7 @@ func TestEditorMarksTheLinesLeftToRead(t *testing.T) {
 	t.Cleanup(a.stopChanges)
 	tester.Frame()
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 
 	a.openFile("a.go")
@@ -1282,6 +1284,7 @@ func TestMarkdownChangeRendersAndOpensTheFile(t *testing.T) {
 	t.Cleanup(a.stopChanges)
 	tester.Frame()
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 	a.selectChange("plan.md")
 	followPosts(t, posted, tester, func() bool { return a.review.preview != nil })
@@ -1354,6 +1357,10 @@ func TestGitPageComparesAndShowsHistory(t *testing.T) {
 		t.Errorf("compared with %q", got)
 	}
 
+	if err := tester.Click(locales.History()); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	if err := tester.Click("add committed"); err != nil {
 		t.Fatal(err)
 	}
@@ -1465,6 +1472,7 @@ func TestChangesExplainAFolderOutsideGit(t *testing.T) {
 	t.Cleanup(a.stopChanges)
 	tester.Frame()
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 	if !tester.HasText("Changes need a Git repository.") {
 		t.Errorf("texts %q", tester.Texts())
@@ -1569,6 +1577,7 @@ func TestGitButtonMarksUnreadChangesWhileAnotherViewShows(t *testing.T) {
 	}
 
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 	if a.review.head.Commit == "" || len(a.review.branches) == 0 {
 		t.Errorf("showing the Git page did not read head/branches: head=%+v branches=%v", a.review.head, a.review.branches)
@@ -1603,6 +1612,7 @@ func TestGitButtonMarkTracksReviewAcrossCompareModes(t *testing.T) {
 	// Switch the Git page to Branch comparison (1 file differs from main,
 	// none unread in the review), then return to Files: the dot must stay off.
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 	if err := tester.Click("Branch"); err != nil {
 		t.Fatal(err)
@@ -1621,6 +1631,7 @@ func TestGitButtonMarkTracksReviewAcrossCompareModes(t *testing.T) {
 	// an agent write and commit a change: Uncommitted is empty, but the review
 	// has an unread file so the dot must appear.
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 	if err := tester.Click("Uncommitted"); err != nil {
 		t.Fatal(err)
@@ -1652,6 +1663,7 @@ func TestHiddenSidebarKeepsTheUnreadDot(t *testing.T) {
 	a.beginReview()
 	waitForUnread(t, a, tester, posted, 0)
 	a.showChanges()
+	a.openGitChanges(compareReview)
 	settleChanges(t, a, tester, posted)
 	if err := tester.Click("Branch"); err != nil {
 		t.Fatal(err)

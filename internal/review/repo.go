@@ -119,9 +119,202 @@ func parseStatus(output string) Head {
 
 const shortHashLength = 7
 
+// RefKind classifies a Git decoration attached to a commit.
+type RefKind uint8
+
+// Kinds of commit decorations.
+const (
+	RefHead RefKind = iota
+	RefLocal
+	RefRemote
+	RefTag
+)
+
+// CommitRef is a typed Git reference pointing at a commit.
+type CommitRef struct {
+	Name string
+	Kind RefKind
+}
+
+// BranchInfo describes a local or remote branch reference.
+type BranchInfo struct {
+	Name     string
+	Remote   string
+	Short    string
+	Upstream string
+	Ahead    int
+	Behind   int
+	Current  bool
+	When     time.Time
+}
+
+// TagInfo describes a Git tag reference.
+type TagInfo struct {
+	Name  string
+	Short string
+	When  time.Time
+}
+
+// StashInfo describes a stash entry.
+type StashInfo struct {
+	Ref     string
+	Hash    string
+	Short   string
+	Subject string
+	When    time.Time
+}
+
+// RepoRefs groups the repository references shown in the Git navigator.
+type RepoRefs struct {
+	Local   []BranchInfo
+	Remote  []BranchInfo
+	Tags    []TagInfo
+	Stashes []StashInfo
+}
+
+// LogScope selects which refs a commit history query traverses.
+type LogScope uint8
+
+// Scopes for LogFiltered.
+const (
+	LogAllRefs LogScope = iota
+	LogHeadOnly
+	LogRef
+)
+
+// LogOptions configures a filtered, paginated commit history query.
+type LogOptions struct {
+	Scope LogScope
+	Ref   string
+	Query string
+	Skip  int
+	Count int
+}
+
+// ReadRefs reads local branches, remote branches, tags, and stashes without
+// touching the repository's index.
+func ReadRefs(ctx context.Context, root string) (RepoRefs, error) {
+	const format = "%(refname)\x1f%(refname:short)\x1f%(objectname:short=7)\x1f%(HEAD)\x1f%(upstream:short)\x1f%(upstream:track,nobracket)\x1f%(committerdate:unix)"
+	output, err := git(ctx, root, readOnlyEnv, "for-each-ref", "--sort=-committerdate", "--format="+format, "refs/heads", "refs/remotes", "refs/tags")
+	if err != nil {
+		return RepoRefs{}, fmt.Errorf("list the refs of %q: %w", root, err)
+	}
+	refs := parseRepoRefs(string(output))
+	stashOut, stashErr := git(ctx, root, readOnlyEnv, "stash", "list", "--format=%gd%x1f%H%x1f%h%x1f%s%x1f%at")
+	if stashErr != nil {
+		if ctx.Err() != nil {
+			return RepoRefs{}, ctx.Err()
+		}
+		return refs, nil
+	}
+	refs.Stashes = parseStashes(string(stashOut))
+	return refs, nil
+}
+
+func parseRepoRefs(output string) RepoRefs {
+	var refs RepoRefs
+	for line := range strings.SplitSeq(strings.TrimSpace(output), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, "\x1f")
+		if len(fields) != 7 {
+			continue
+		}
+		fullName, shortName, oid, headMark, upstream, track, unixStr := fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6]
+		var when time.Time
+		if seconds, err := strconv.ParseInt(unixStr, 10, 64); err == nil {
+			when = time.Unix(seconds, 0)
+		}
+		switch {
+		case strings.HasPrefix(fullName, "refs/heads/"):
+			ahead, behind := parseUpstreamTrack(track)
+			refs.Local = append(refs.Local, BranchInfo{
+				Name:     strings.TrimPrefix(fullName, "refs/heads/"),
+				Short:    oid,
+				Upstream: upstream,
+				Ahead:    ahead,
+				Behind:   behind,
+				Current:  headMark == "*",
+				When:     when,
+			})
+		case strings.HasPrefix(fullName, "refs/remotes/"):
+			if strings.HasSuffix(fullName, "/HEAD") {
+				continue
+			}
+			name := strings.TrimPrefix(fullName, "refs/remotes/")
+			remote, _, _ := strings.Cut(name, "/")
+			refs.Remote = append(refs.Remote, BranchInfo{
+				Name:   name,
+				Remote: remote,
+				Short:  oid,
+				When:   when,
+			})
+		case strings.HasPrefix(fullName, "refs/tags/"):
+			name := strings.TrimPrefix(fullName, "refs/tags/")
+			if name == "" {
+				name = shortName
+			}
+			refs.Tags = append(refs.Tags, TagInfo{
+				Name:  name,
+				Short: oid,
+				When:  when,
+			})
+		}
+	}
+	return refs
+}
+
+func parseUpstreamTrack(track string) (ahead int, behind int) {
+	for part := range strings.SplitSeq(track, ",") {
+		part = strings.TrimSpace(part)
+		if v, ok := strings.CutPrefix(part, "ahead "); ok {
+			ahead, _ = strconv.Atoi(v)
+		} else if v, ok := strings.CutPrefix(part, "behind "); ok {
+			behind, _ = strconv.Atoi(v)
+		}
+	}
+	return ahead, behind
+}
+
+func parseStashes(output string) []StashInfo {
+	var stashes []StashInfo
+	for line := range strings.SplitSeq(strings.TrimSpace(output), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, "\x1f", 5)
+		if len(fields) != 5 {
+			continue
+		}
+		seconds, _ := strconv.ParseInt(fields[4], 10, 64)
+		stashes = append(stashes, StashInfo{
+			Ref:     fields[0],
+			Hash:    fields[1],
+			Short:   fields[2],
+			Subject: fields[3],
+			When:    time.Unix(seconds, 0),
+		})
+	}
+	return stashes
+}
+
+// BranchesFromRefs flattens local and remote branch names from refs, local
+// ones first.
+func BranchesFromRefs(refs RepoRefs) []string {
+	branches := make([]string, 0, len(refs.Local)+len(refs.Remote))
+	for _, b := range refs.Local {
+		branches = append(branches, b.Name)
+	}
+	for _, b := range refs.Remote {
+		branches = append(branches, b.Name)
+	}
+	return branches
+}
+
 // Branches lists the local and remote branches, local ones first.
 func Branches(ctx context.Context, root string) ([]string, error) {
-	output, err := git(ctx, root, nil, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
+	output, err := git(ctx, root, readOnlyEnv, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
 	if err != nil {
 		return nil, fmt.Errorf("list the branches of %q: %w", root, err)
 	}
@@ -327,15 +520,18 @@ func readDisk(file string) (string, bool, error) {
 type Commit struct {
 	Hash    string
 	Short   string
+	Parents []string
 	Author  string
 	When    time.Time
 	Subject string
-	// Refs are the branches and tags that point at it, and HEAD.
+	// Refs are the short names of branches and tags that point at it, and HEAD.
 	Refs []string
+	// RefList holds the typed decorations of the commit.
+	RefList []CommitRef
 }
 
 // commitFields separates the fields of a commit in the output of git log.
-const commitFields = "%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%D"
+const commitFields = "%H%x1f%h%x1f%P%x1f%an%x1f%at%x1f%s%x1f%D"
 
 // Log returns count commits of the history of the opened folder, newest first,
 // after skipping the first skip of them.
@@ -349,17 +545,138 @@ func FileLog(ctx context.Context, root string, path string, skip int, count int)
 	return readLog(ctx, root, skip, count, "--follow", "HEAD", "--", path)
 }
 
-// readLog reads a page of git log, given what to read after its options.
-func readLog(ctx context.Context, root string, skip int, count int, args ...string) ([]Commit, error) {
-	if _, err := git(ctx, root, nil, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+// LogFiltered returns a page of commits matching opts. It never passes --all
+// so internal refs/perch/review tree snapshots are excluded.
+func LogFiltered(ctx context.Context, root string, opts LogOptions) ([]Commit, error) {
+	if _, err := git(ctx, root, readOnlyEnv, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			return nil, nil // No commit yet.
 		}
 		return nil, fmt.Errorf("read HEAD of %q: %w", root, err)
 	}
-	options := []string{"log", "-z", "--format=" + commitFields, "--skip=" + strconv.Itoa(skip), "--max-count=" + strconv.Itoa(count)}
-	output, err := git(ctx, root, nil, append(options, args...)...)
+	prefixOut, err := git(ctx, root, readOnlyEnv, "rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, fmt.Errorf("read prefix of %q: %w", root, err)
+	}
+	subPath := strings.TrimSpace(string(prefixOut)) != ""
+
+	baseOptions := []string{"log", "-z", "--date-order", "--decorate=full", "--format=" + commitFields}
+	if subPath {
+		baseOptions = append(baseOptions, "--parents")
+	}
+	scopeArgs := logScopeArgs(opts)
+	var pathArgs []string
+	if subPath {
+		pathArgs = []string{"--", "."}
+	}
+
+	query := strings.TrimSpace(opts.Query)
+	if query == "" {
+		args := slices.Concat(baseOptions, []string{
+			"--skip=" + strconv.Itoa(opts.Skip),
+			"--max-count=" + strconv.Itoa(opts.Count),
+		}, scopeArgs, pathArgs)
+		return runLogCommand(ctx, root, args)
+	}
+
+	grepArgs := slices.Concat(baseOptions, []string{
+		"--regexp-ignore-case",
+		"--fixed-strings",
+		"--grep=" + query,
+		"--skip=" + strconv.Itoa(opts.Skip),
+		"--max-count=" + strconv.Itoa(opts.Count),
+	}, scopeArgs, pathArgs)
+	commits, err := runLogCommand(ctx, root, grepArgs)
+	if err != nil {
+		return nil, err
+	}
+	if opts.Skip > 0 {
+		return commits, nil
+	}
+
+	seen := make(map[string]bool, len(commits))
+	for _, c := range commits {
+		seen[c.Hash] = true
+	}
+	authorArgs := slices.Concat(baseOptions, []string{
+		"--regexp-ignore-case",
+		"--fixed-strings",
+		"--author=" + query,
+		"--max-count=" + strconv.Itoa(opts.Count),
+	}, scopeArgs, pathArgs)
+	authorCommits, err := runLogCommand(ctx, root, authorArgs)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+	} else {
+		for _, c := range authorCommits {
+			if !seen[c.Hash] {
+				seen[c.Hash] = true
+				commits = append(commits, c)
+			}
+		}
+	}
+	if isHexHashQuery(query) {
+		if revOut, revErr := git(ctx, root, readOnlyEnv, "rev-parse", "--verify", "--quiet", query+"^{commit}"); revErr == nil {
+			hash := strings.TrimSpace(string(revOut))
+			if hash != "" && !seen[hash] {
+				singleArgs := []string{"log", "-1", "-z", "--decorate=full", "--format=" + commitFields, hash}
+				if single, sErr := runLogCommand(ctx, root, singleArgs); sErr == nil {
+					for _, c := range single {
+						if !seen[c.Hash] {
+							seen[c.Hash] = true
+							commits = append(commits, c)
+						}
+					}
+				}
+			}
+		} else if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	slices.SortStableFunc(commits, func(a Commit, b Commit) int {
+		return b.When.Compare(a.When)
+	})
+	if opts.Count > 0 && len(commits) > opts.Count {
+		commits = commits[:opts.Count]
+	}
+	return commits, nil
+}
+
+func logScopeArgs(opts LogOptions) []string {
+	switch opts.Scope {
+	case LogHeadOnly:
+		return []string{"HEAD"}
+	case LogRef:
+		if opts.Ref != "" {
+			return []string{opts.Ref}
+		}
+		return []string{"HEAD"}
+	default:
+		return []string{"--branches", "--remotes", "--tags", "HEAD"}
+	}
+}
+
+func isHexHashQuery(q string) bool {
+	if len(q) < 4 || len(q) > 40 {
+		return false
+	}
+	for i := range len(q) {
+		ch := q[i]
+		isDigit := ch >= '0' && ch <= '9'
+		isLower := ch >= 'a' && ch <= 'f'
+		isUpper := ch >= 'A' && ch <= 'F'
+		if !isDigit && !isLower && !isUpper {
+			return false
+		}
+	}
+	return true
+}
+
+func runLogCommand(ctx context.Context, root string, args []string) ([]Commit, error) {
+	output, err := git(ctx, root, readOnlyEnv, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the history of %q: %w", root, err)
 	}
@@ -372,74 +689,154 @@ func readLog(ctx context.Context, root string, skip int, count int, args ...stri
 	return commits, nil
 }
 
+// readLog reads a page of git log, given what to read after its options.
+func readLog(ctx context.Context, root string, skip int, count int, args ...string) ([]Commit, error) {
+	if _, err := git(ctx, root, readOnlyEnv, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return nil, nil // No commit yet.
+		}
+		return nil, fmt.Errorf("read HEAD of %q: %w", root, err)
+	}
+	options := []string{"log", "-z", "--date-order", "--decorate=full", "--format=" + commitFields, "--skip=" + strconv.Itoa(skip), "--max-count=" + strconv.Itoa(count)}
+	return runLogCommand(ctx, root, append(options, args...))
+}
+
 func parseCommit(record string) (Commit, bool) {
 	fields := strings.Split(record, "\x1f")
-	if len(fields) != 6 {
+	if len(fields) != 7 {
 		return Commit{}, false
 	}
-	seconds, err := strconv.ParseInt(fields[3], 10, 64)
+	seconds, err := strconv.ParseInt(fields[4], 10, 64)
 	if err != nil {
 		return Commit{}, false
 	}
+	refs, refList := parseDecorations(fields[6])
 	return Commit{
-		Hash: fields[0], Short: fields[1], Author: fields[2], When: time.Unix(seconds, 0),
-		Subject: fields[4], Refs: parseRefs(fields[5]),
+		Hash:    fields[0],
+		Short:   fields[1],
+		Parents: strings.Fields(fields[2]),
+		Author:  fields[3],
+		When:    time.Unix(seconds, 0),
+		Subject: fields[5],
+		Refs:    refs,
+		RefList: refList,
 	}, true
 }
 
-// parseRefs reads the decorations of a commit, as "HEAD -> main, tag: v1".
-func parseRefs(decoration string) []string {
+// parseDecorations reads %D decorations (with --decorate=full), ignoring
+// internal refs/perch entries and remote symbolic HEAD pointers.
+func parseDecorations(decoration string) ([]string, []CommitRef) {
 	var refs []string
-	for ref := range strings.SplitSeq(decoration, ", ") {
-		ref = strings.TrimPrefix(ref, "tag: ")
-		if head, branch, found := strings.Cut(ref, " -> "); found {
-			refs = append(refs, head, branch)
+	var list []CommitRef
+	add := func(name string, kind RefKind) {
+		if name == "" {
+			return
+		}
+		refs = append(refs, name)
+		list = append(list, CommitRef{Name: name, Kind: kind})
+	}
+	for raw := range strings.SplitSeq(decoration, ", ") {
+		ref := strings.TrimSpace(raw)
+		if ref == "" {
 			continue
 		}
-		if ref != "" {
-			refs = append(refs, ref)
+		if strings.Contains(ref, "refs/perch/") {
+			continue
+		}
+		if head, target, found := strings.Cut(ref, " -> "); found {
+			add(head, RefHead)
+			if strings.HasPrefix(target, "refs/perch/") {
+				continue
+			}
+			if name, ok := strings.CutPrefix(target, "refs/heads/"); ok {
+				add(name, RefLocal)
+			} else if name, ok := strings.CutPrefix(target, "refs/remotes/"); ok {
+				if !strings.HasSuffix(name, "/HEAD") {
+					add(name, RefRemote)
+				}
+			} else {
+				add(target, RefLocal)
+			}
+			continue
+		}
+		if tag, ok := strings.CutPrefix(ref, "tag: "); ok {
+			tag = strings.TrimPrefix(tag, "refs/tags/")
+			add(tag, RefTag)
+			continue
+		}
+		switch {
+		case ref == "HEAD":
+			add("HEAD", RefHead)
+		case strings.HasPrefix(ref, "refs/heads/"):
+			add(strings.TrimPrefix(ref, "refs/heads/"), RefLocal)
+		case strings.HasPrefix(ref, "refs/remotes/"):
+			name := strings.TrimPrefix(ref, "refs/remotes/")
+			if !strings.HasSuffix(name, "/HEAD") {
+				add(name, RefRemote)
+			}
+		case strings.HasPrefix(ref, "refs/tags/"):
+			add(strings.TrimPrefix(ref, "refs/tags/"), RefTag)
+		default:
+			add(ref, RefLocal)
 		}
 	}
-	return refs
+	return refs, list
 }
 
 // CommitDetail is what a commit changed in the opened folder.
 type CommitDetail struct {
-	Hash string
+	Hash    string
+	Short   string
+	Author  string
+	When    time.Time
+	Parents []string
 	// Parent is the commit it follows, or the empty tree for the first one.
 	Parent  string
 	Message string
 	Changes []Change
 }
 
-// ReadCommit reads a commit's message and the files it changed, compared with
-// its first parent.
+// ReadCommit reads a commit's metadata, message, and the files it changed,
+// compared with its first parent.
 func ReadCommit(ctx context.Context, root string, hash string) (CommitDetail, error) {
-	message, err := git(ctx, root, nil, "show", "-s", "--format=%B", hash)
+	output, err := git(ctx, root, readOnlyEnv, "show", "-s", "--format=%h%x1f%P%x1f%an%x1f%at%x1f%B", hash)
 	if err != nil {
 		return CommitDetail{}, fmt.Errorf("read commit %s: %w", hash, err)
 	}
-	parent, err := firstParent(ctx, root, hash)
-	if err != nil {
-		return CommitDetail{}, err
+	fields := strings.SplitN(string(output), "\x1f", 5)
+	if len(fields) != 5 {
+		return CommitDetail{}, fmt.Errorf("read commit %s: unexpected format", hash)
 	}
-	changes, err := renamedChanges(ctx, root, nil, "diff-tree", "-r", parent, hash)
+	short := fields[0]
+	parents := strings.Fields(fields[1])
+	author := fields[2]
+	seconds, _ := strconv.ParseInt(fields[3], 10, 64)
+	message := strings.TrimSpace(fields[4])
+
+	var parent string
+	if len(parents) > 0 {
+		parent = parents[0]
+	} else {
+		parent, err = emptyTree(ctx, root)
+		if err != nil {
+			return CommitDetail{}, err
+		}
+	}
+	changes, err := renamedChanges(ctx, root, readOnlyEnv, "diff-tree", "-r", parent, hash)
 	if err != nil {
 		return CommitDetail{}, fmt.Errorf("compare commit %s with %s: %w", hash, parent, err)
 	}
-	return CommitDetail{Hash: hash, Parent: parent, Message: strings.TrimSpace(string(message)), Changes: changes}, nil
-}
-
-func firstParent(ctx context.Context, root string, hash string) (string, error) {
-	output, err := git(ctx, root, nil, "rev-parse", "--verify", "--quiet", hash+"^")
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return emptyTree(ctx, root)
-	}
-	if err != nil {
-		return "", fmt.Errorf("read the parent of %s: %w", hash, err)
-	}
-	return strings.TrimSpace(string(output)), nil
+	return CommitDetail{
+		Hash:    hash,
+		Short:   short,
+		Author:  author,
+		When:    time.Unix(seconds, 0),
+		Parents: parents,
+		Parent:  parent,
+		Message: message,
+		Changes: changes,
+	}, nil
 }
 
 // CommitSides returns a file's text before and after a commit.
