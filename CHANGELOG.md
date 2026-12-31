@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Redesigned the Git page into a full-stage **Git Workspace** inspired by Fork, JetBrains Git Log, and Sublime Merge, with a dedicated Liquid Glass **Repository Navigator** sidebar (branch status card with upstream `↑↓` tracking and clickable uncommitted shortcut, Workspace views, and collapsible Local Branches, Remotes, Tags, Stashes, and Worktrees with context menus).
+- Added a native vector **DAG Commit Graph** (`internal/app/commitgraph.go`) with smooth Bezier swimlanes, hollow merge nodes, a highlighted `HEAD` node, color-coded ref badges (`HEAD`, local, remote, tag), commit search (message, author, or hash), branch/ref scope filtering, a virtual `Working Tree` status row, and a resizable **Commit Inspector** with clickable hash copy, diff stats, clickable parent-commit navigation, and filterable flat/tree changed files alongside the diff viewer.
+- Added a dedicated full-height **Changes & Review Workspace** featuring a `44px` summary/control bar (roomy Review / Uncommitted / Branch switcher, inline branch picker, progress bar, total `+A −D` stats, and batch review actions), a filterable flat/tree changed file list, and a summary overview card.
+- Extended the read-only Git data layer (`internal/review`: `ReadRefs`, `BranchesFromRefs`, `LogFiltered` excluding internal `refs/perch/review/` snapshots, and enriched `CommitDetail` metadata, all keeping `GIT_OPTIONAL_LOCKS=0`), and added full English and Simplified Chinese locales.
+
 ## 0.3.1
 
 - Fixed Dark Mode freezing in Light appearance after mount by registering Perch's light and dark theme pairs via `Context.SetThemes` (restoring automatic macOS system appearance and in-app Light/Dark/System switching), made paper grain reactive across theme and appearance changes, and applied appearance updates before refreshing windows.
